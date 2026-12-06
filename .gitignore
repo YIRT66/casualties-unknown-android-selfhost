@@ -1,0 +1,12 @@
+*.apk
+*.idsig
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+*.log
+.env*
+__pycache__/
+obj/
+pb_data/

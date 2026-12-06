@@ -1,0 +1,198 @@
+"""在现有账号联机 APK 中加入验证合作方证书的网页入口。"""
+
+import argparse
+import hashlib
+import shutil
+import ssl
+import struct
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from urllib.parse import urlsplit
+from zipfile import ZipFile
+
+
+ANDROID = 'http://schemas.android.com/apk/res/android'
+PARTNER_FINGERPRINT = 'a6f582736a6231e14d4ae8b1e8d6cce48b651973ed4fa6619f781ca34027ab5d'
+JAVA_PACKAGE = 'com.casualtiesport.selfhost'
+APP_ID = 'com.Orsoniks.CasualtiesUnknown'
+LOGIN_SCHEME = 'com.orsoniks.casualtiesunknown.selfhost'
+LOGIN_URI = LOGIN_SCHEME + '://web-login'
+PREVIOUS_API = b'http://103.39.66.4:36283'
+ARM64_BINARY = 'lib/arm64-v8a/libil2cpp.so'
+METADATA = 'assets/bin/Data/Managed/Metadata/global-metadata.dat'
+NETWORK_CONFIG = """<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors><certificates src="system" /></trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">192.238.143.158</domain>
+        <trust-anchors><certificates src="@raw/cu_partner_certificate" /></trust-anchors>
+    </domain-config>
+</network-security-config>
+"""
+
+
+def update_manifest(manifest: Path, preview_package: str | None, game_login: bool) -> None:
+    ET.register_namespace('android', ANDROID)
+    tree = ET.parse(manifest)
+    root = tree.getroot()
+    app = root.find('application')
+    prefix = '{' + ANDROID + '}'
+    if root.get('package') != APP_ID or app is None:
+        raise ValueError('请使用现有未知伤亡 6.6.0 账号联机 APK。')
+    if prefix + 'name' in app.attrib or prefix + 'networkSecurityConfig' in app.attrib:
+        raise ValueError('输入 APK 已配置 Application 类或自定义证书，请使用单节点账号联机原包。')
+    if preview_package:
+        root.set('package', preview_package)
+        app.set(prefix + 'label', '未知伤亡 · 网页联机' if game_login else '未知伤亡 · 网页登录预览')
+    app.set(prefix + 'name', JAVA_PACKAGE + '.BrowserLoginApplication')
+    app.set(prefix + 'networkSecurityConfig', '@xml/cu_partner_network')
+    activity = ET.SubElement(app, 'activity', {
+        prefix + 'name': JAVA_PACKAGE + '.PartnerBrowserActivity',
+        prefix + 'theme': '@android:style/Theme.Material.Light.NoActionBar',
+        prefix + 'exported': 'true' if game_login else 'false',
+        prefix + 'hardwareAccelerated': 'true',
+        prefix + 'configChanges': 'orientation|screenSize|keyboardHidden|keyboard|uiMode',
+    })
+    if game_login:
+        intent = ET.SubElement(activity, 'intent-filter')
+        ET.SubElement(intent, 'action', {prefix + 'name': 'android.intent.action.VIEW'})
+        ET.SubElement(intent, 'category', {prefix + 'name': 'android.intent.category.DEFAULT'})
+        ET.SubElement(intent, 'category', {prefix + 'name': 'android.intent.category.BROWSABLE'})
+        ET.SubElement(intent, 'data', {prefix + 'scheme': LOGIN_SCHEME, prefix + 'host': 'web-login'})
+    tree.write(manifest, encoding='utf-8', xml_declaration=True)
+
+
+def set_game_login(decoded: Path, game_api: str, runtime_game_api: bool) -> None:
+    native = decoded / ARM64_BINARY
+    binary = bytearray(native.read_bytes())
+    if hashlib.sha256(binary).hexdigest() != '98a279a3e2e2e39db5e14d29c6672f24da077770841deab0e6b9454ab4ed6e44':
+        raise ValueError('请使用已验证的 6.6.0 单节点账号联机包作为输入。')
+    # OpenMpMode 的未登录尾分支和旧的密码提交按钮都调用现成的 OpenURL 处理器。
+    for offset in (0x1A5EB88, 0x1A536D8):
+        word = 0x14000000 | (((0x1A53AE0 - offset) // 4) & 0x03ffffff)
+        struct.pack_into('<I', binary, offset, word)
+    native.write_bytes(binary)
+    legacy = decoded / 'lib' / 'armeabi-v7a'
+    if legacy.exists():
+        for library in legacy.glob('*.so'):
+            library.unlink()
+
+    metadata = decoded / METADATA
+    output = bytearray(metadata.read_bytes())
+    if struct.unpack_from('<II', output) != (0xFAB11BAF, 31):
+        raise ValueError('客户端字符串表不符合 6.6.0 格式。')
+    table, size, base, total = struct.unpack_from('<IIII', output, 8)
+    strings = output[base:base + total]
+    destination = game_api.encode('ascii')
+    replacements = {
+        PREVIOUS_API: (destination, 2),
+        PREVIOUS_API + b'/admins?t=': (destination + b'/admins?t=', 1),
+        PREVIOUS_API + b'/reset': (LOGIN_URI.encode('ascii'), 1),
+    }
+    counts = dict.fromkeys(replacements, 0)
+    for entry in range(table, table + size, 8):
+        length, start = struct.unpack_from('<II', output, entry)
+        literal = bytes(strings[start:start + length])
+        if literal not in replacements:
+            continue
+        replacement, _ = replacements[literal]
+        struct.pack_into('<II', output, entry, len(replacement), len(strings))
+        strings.extend(replacement)
+        counts[literal] += 1
+    if any(counts[key] != count for key, (_, count) in replacements.items()):
+        raise ValueError('客户端账号地址与已验证的账号联机包不符。')
+    output.extend(b'\0' * (-len(output) % 4))
+    struct.pack_into('<II', output, 16, len(output), len(strings))
+    output.extend(strings)
+    metadata.write_bytes(output)
+    origin_setting = 'configure' if runtime_game_api else game_api
+    (decoded / 'assets' / 'cu-game-api.txt').write_text(origin_setting + '\n', encoding='ascii')
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('apk', type=Path)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--certificate', type=Path, required=True, help='合作方提供的 xw_selfsigned.pem')
+    parser.add_argument('--apktool', type=Path, required=True)
+    parser.add_argument('--android-jar', type=Path, required=True)
+    parser.add_argument('--build-tools', type=Path, required=True)
+    parser.add_argument('--preview-package', action='store_true',
+                        help='使用独立包名，便于保留原版并安装浏览器预览')
+    game_api_flags = parser.add_mutually_exclusive_group()
+    game_api_flags.add_argument('--game-api', help='启用完整网页登录的游戏 HTTPS 账号地址，目前生成 ARM64 版本')
+    game_api_flags.add_argument('--runtime-game-api', action='store_true', help='由玩家在游戏内填写 HTTPS 主服地址')
+    args = parser.parse_args()
+    if args.apk.resolve() == args.output.resolve():
+        parser.error('请为输出 APK 选择新路径。')
+    if args.output.exists():
+        parser.error('输出文件已存在，请选择新路径。')
+    game_api = args.game_api.rstrip('/') if args.game_api else ('https://game-api.invalid' if args.runtime_game_api else '')
+    if game_api:
+        parsed = urlsplit(game_api)
+        if (parsed.scheme != 'https' or not parsed.hostname or not game_api.isascii() or
+                parsed.username is not None or parsed.path or parsed.query or parsed.fragment):
+            parser.error('游戏地址必须是只有主机和可选端口的 HTTPS 地址。')
+    d8 = (args.build_tools / 'lib' / 'd8.jar').resolve()
+    for file in (args.apk, args.certificate, args.apktool, args.android_jar, d8):
+        if not file.is_file():
+            parser.error(f'所需文件不存在：{file}')
+    try:
+        der = ssl.PEM_cert_to_DER_cert(args.certificate.read_text(encoding='ascii').strip())
+    except ValueError as error:
+        parser.error(str(error))
+    if hashlib.sha256(der).hexdigest() != PARTNER_FINGERPRINT:
+        parser.error('证书指纹与合作方公布的值不符。')
+    java = ['java', '-jar', str(args.apktool.resolve())]
+    sources = Path(__file__).resolve().parent / 'android'
+
+    with tempfile.TemporaryDirectory(prefix='cu-browser-') as folder:
+        temp = Path(folder)
+        decoded = temp / 'app'
+        subprocess.run([*java, 'd', '--no-src', '-o', str(decoded), str(args.apk.resolve())], check=True)
+        update_manifest(decoded / 'AndroidManifest.xml', APP_ID + '.webpreview' if args.preview_package else None,
+                        bool(game_api))
+        if game_api:
+            set_game_login(decoded, game_api, args.runtime_game_api)
+        xml = decoded / 'res' / 'xml'
+        raw = decoded / 'res' / 'raw'
+        xml.mkdir(exist_ok=True)
+        raw.mkdir(exist_ok=True)
+        security = NETWORK_CONFIG.replace('Permitted="true"', 'Permitted="false"') if game_api else NETWORK_CONFIG
+        (xml / 'cu_partner_network.xml').write_text(security, encoding='utf-8')
+        (raw / 'cu_partner_certificate.der').write_bytes(der)
+        classes, dex = temp / 'classes', temp / 'dex'
+        classes.mkdir()
+        dex.mkdir()
+        subprocess.run(['javac', '-Xlint:-options', '-encoding', 'UTF-8', '--release', '8',
+                        '-cp', str(args.android_jar.resolve()), '-d', str(classes),
+                        str(sources / 'BrowserLoginApplication.java'), str(sources / 'PartnerBrowserActivity.java')],
+                       check=True)
+        subprocess.run(['java', '-cp', str(d8), 'com.android.tools.r8.D8', '--release', '--min-api', '23',
+                        '--lib', str(args.android_jar.resolve()), '--output', str(dex),
+                        *map(str, sorted(classes.rglob('*.class')))], check=True)
+        if (decoded / 'classes2.dex').exists():
+            parser.error('输入 APK 已含 classes2.dex，请使用原单节点账号联机包。')
+        shutil.copyfile(dex / 'classes.dex', decoded / 'classes2.dex')
+
+        built = temp / 'browser-login.apk'
+        subprocess.run([*java, 'b', '-o', str(built), str(decoded)], check=True)
+        with ZipFile(args.apk) as source, ZipFile(built) as output:
+            assert 'classes2.dex' in output.namelist(), '新安卓登录类未打包'
+            unchanged = [entry for entry in source.infolist()
+                         if not entry.is_dir() and entry.filename.startswith(('assets/', 'lib/'))]
+            if game_api:
+                unchanged = [entry for entry in unchanged if entry.filename not in (ARM64_BINARY, METADATA)
+                             and not entry.filename.startswith('lib/armeabi-v7a/')]
+            if not unchanged or any(output.getinfo(entry.filename).CRC != entry.CRC for entry in unchanged):
+                raise ValueError('打包后原游戏资源校验失败。')
+        shutil.copyfile(built, args.output)
+    print(f'已生成待对齐和签名的 APK。{args.output.resolve()}')
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,2 @@
+f77a128a495ec7e360aa58b323df825af4141d8aead4abec6d0e17bf1d4e23be  CasualtiesUnknown-6.6.0-WebLogin-Android-ARM64-Fixed.apk
+75322378ab77afeb2cb473b40efd945471b770373abf4eb6178eafcd98350f9d  CasualtiesUnknown-6.6.0-SelfHost-Account-Relay.apk
