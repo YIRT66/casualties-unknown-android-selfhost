@@ -24,3 +24,7 @@ C:\Android\build-tools\36.0.0\apksigner.bat verify game.apk
 ```
 
 `certificates/xw_selfsigned.pem` 是打包时验证合作方登录站点的公用证书。覆盖安装已发布版本时，使用原 APK 的签名密钥。
+
+### 内置维基中文
+
+有内置授权时，在打包命令加上 `--wiki-chinese-json "维基中文.json"`。APK 会原样收录 JSON。应用首次启动会把文件放到自己的 `Lang` 目录，可在游戏语言设置中选择。适用版本和署名见原作者的页面。[维基中文](https://www.nexusmods.com/scavprototype/mods/64)

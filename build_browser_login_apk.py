@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import json
 import shutil
 import ssl
 import struct
@@ -22,6 +23,7 @@ LOGIN_URI = LOGIN_SCHEME + '://web-login'
 PREVIOUS_API = b'http://103.39.66.4:36283'
 ARM64_BINARY = 'lib/arm64-v8a/libil2cpp.so'
 METADATA = 'assets/bin/Data/Managed/Metadata/global-metadata.dat'
+WIKI_CHINESE_ASSET = 'cu-language/WikiChinese.json'
 NETWORK_CONFIG = """<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">
@@ -66,15 +68,22 @@ def update_manifest(manifest: Path, preview_package: str | None, game_login: boo
     tree.write(manifest, encoding='utf-8', xml_declaration=True)
 
 
-def set_game_login(decoded: Path, game_api: str, runtime_game_api: bool) -> None:
+def arm64_branch(offset: int, destination: int, *, link: bool = False) -> int:
+    displacement = destination - offset
+    if displacement % 4 or not -(1 << 27) <= displacement < (1 << 27):
+        raise ValueError('ARM64 跳转超出了指令可表示的范围。')
+    opcode = 0x94000000 if link else 0x14000000
+    return opcode | ((displacement // 4) & 0x03ffffff)
+
+
+def set_game_login(decoded: Path, game_api: str, runtime_game_api: bool, wiki_chinese: bool = False) -> None:
     native = decoded / ARM64_BINARY
     binary = bytearray(native.read_bytes())
     if hashlib.sha256(binary).hexdigest() != '98a279a3e2e2e39db5e14d29c6672f24da077770841deab0e6b9454ab4ed6e44':
         raise ValueError('请使用已验证的 6.6.0 单节点账号联机包作为输入。')
     # OpenMpMode 的未登录尾分支和旧的密码提交按钮都调用现成的 OpenURL 处理器。
     for offset in (0x1A5EB88, 0x1A536D8):
-        word = 0x14000000 | (((0x1A53AE0 - offset) // 4) & 0x03ffffff)
-        struct.pack_into('<I', binary, offset, word)
+        struct.pack_into('<I', binary, offset, arm64_branch(offset, 0x1A53AE0))
 
     # CuServer.OnWorldChanged has restored its stack and LR at this return.
     # Tail-call BroadcastRunState to refresh the lobby after the host world is ready.
@@ -83,8 +92,15 @@ def set_game_login(decoded: Path, game_api: str, runtime_game_api: bool) -> None
     broadcast_run_state = 0x1B96B50
     if struct.unpack_from('<I', binary, world_ready_return)[0] != 0xD65F03C0:
         raise ValueError('客户端的地图就绪函数与已验证的账号联机包不符。')
-    branch_offset = (broadcast_run_state - world_ready_return) // 4
-    struct.pack_into('<I', binary, world_ready_return, 0x14000000 | (branch_offset & 0x03ffffff))
+    struct.pack_into('<I', binary, world_ready_return, arm64_branch(world_ready_return, broadcast_run_state))
+    if wiki_chinese:
+        # On Android dataPath points to the APK. Locale's JSON enumeration and
+        # loading calls need the writable persistentDataPath/Lang directory.
+        data_path, persistent_path = 0x3579D84, 0x3579DAC
+        for offset in (0x18CFFBC, 0x18CF440, 0x18CF480):
+            if struct.unpack_from('<I', binary, offset)[0] != arm64_branch(offset, data_path, link=True):
+                raise ValueError('客户端的语言读取路径与已验证的账号联机包不符。')
+            struct.pack_into('<I', binary, offset, arm64_branch(offset, persistent_path, link=True))
     native.write_bytes(binary)
     legacy = decoded / 'lib' / 'armeabi-v7a'
     if legacy.exists():
@@ -131,6 +147,7 @@ def main() -> None:
     parser.add_argument('--apktool', type=Path, required=True)
     parser.add_argument('--android-jar', type=Path, required=True)
     parser.add_argument('--build-tools', type=Path, required=True)
+    parser.add_argument('--wiki-chinese-json', type=Path, metavar='FILE', help='打包已获准内置的维基中文 JSON 原文件')
     parser.add_argument('--preview-package', action='store_true',
                         help='使用独立包名，便于保留原版并安装浏览器预览')
     game_api_flags = parser.add_mutually_exclusive_group()
@@ -142,6 +159,17 @@ def main() -> None:
     if args.output.exists():
         parser.error('输出文件已存在，请选择新路径。')
     game_api = args.game_api.rstrip('/') if args.game_api else ('https://game-api.invalid' if args.runtime_game_api else '')
+    if args.wiki_chinese_json:
+        if not game_api:
+            parser.error('--wiki-chinese-json 需要同时指定 --game-api 或 --runtime-game-api。')
+        try:
+            language = json.loads(args.wiki_chinese_json.read_text(encoding='utf-8-sig'))
+        except (OSError, ValueError) as error:
+            parser.error(f'无法读取维基中文 JSON：{error}')
+        if (not isinstance(language, dict) or not isinstance(language.get('name'), str)
+                or not language['name'].strip() or not isinstance(language.get('main'), dict)):
+            parser.error('维基中文 JSON 需要包含语言名称 name 和词条对象 main。')
+    wiki_chinese = args.wiki_chinese_json is not None
     if game_api:
         parsed = urlsplit(game_api)
         if (parsed.scheme != 'https' or not parsed.hostname or not game_api.isascii() or
@@ -167,7 +195,11 @@ def main() -> None:
         update_manifest(decoded / 'AndroidManifest.xml', APP_ID + '.webpreview' if args.preview_package else None,
                         bool(game_api))
         if game_api:
-            set_game_login(decoded, game_api, args.runtime_game_api)
+            set_game_login(decoded, game_api, args.runtime_game_api, wiki_chinese)
+        if wiki_chinese:
+            bundled_language = decoded / 'assets' / WIKI_CHINESE_ASSET
+            bundled_language.parent.mkdir(exist_ok=True)
+            shutil.copyfile(args.wiki_chinese_json, bundled_language)
         xml = decoded / 'res' / 'xml'
         raw = decoded / 'res' / 'raw'
         xml.mkdir(exist_ok=True)

@@ -8,6 +8,12 @@ import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Collections;
 
 public final class BrowserLoginApplication extends Application implements Application.ActivityLifecycleCallbacks {
@@ -17,6 +23,7 @@ public final class BrowserLoginApplication extends Application implements Applic
     @Override
     public void onCreate() {
         super.onCreate();
+        installBundledLanguage();
         String origin = PartnerBrowserActivity.gameOrigin(this);
         if (origin != null || PartnerBrowserActivity.hasEditableGameOrigin(this)) {
             SharedPreferences prefs = getSharedPreferences(getPackageName() + ".v2.playerprefs", MODE_PRIVATE);
@@ -28,6 +35,36 @@ public final class BrowserLoginApplication extends Application implements Applic
         }
         if (Build.VERSION.SDK_INT >= 24 && PartnerBrowserActivity.hasEditableGameOrigin(this)) {
             registerActivityLifecycleCallbacks(this);
+        }
+    }
+
+    private void installBundledLanguage() {
+        File temporary = null;
+        try (InputStream language = getAssets().open("cu-language/WikiChinese.json")) {
+            File data = getExternalFilesDir(null);
+            if (data == null) throw new IOException("Unity persistent files directory is unavailable");
+            File directory = new File(data, "Lang");
+            if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) {
+                throw new IOException("Could not create the Lang directory");
+            }
+            File target = new File(directory, "WikiChinese.json");
+            if (target.isFile()) return;
+            temporary = File.createTempFile("WikiChinese-", ".tmp", directory);
+            try (FileOutputStream output = new FileOutputStream(temporary)) {
+                byte[] buffer = new byte[8192];
+                for (int count; (count = language.read(buffer)) != -1;) {
+                    output.write(buffer, 0, count);
+                }
+            }
+            if (!target.exists() && !temporary.renameTo(target)) {
+                throw new IOException("Could not install the bundled language");
+            }
+        } catch (FileNotFoundException ignored) {
+            // The language asset is optional.
+        } catch (IOException error) {
+            Log.w("CuWebLogin", "Bundled language installation failed", error);
+        } finally {
+            if (temporary != null && temporary.exists()) temporary.delete();
         }
     }
 
