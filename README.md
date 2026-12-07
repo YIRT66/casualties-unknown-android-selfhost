@@ -27,4 +27,6 @@ C:\Android\build-tools\36.0.0\apksigner.bat verify game.apk
 
 ### 内置维基中文
 
-有内置授权时，在打包命令加上 `--wiki-chinese-json "维基中文.json"`。APK 会原样收录 JSON。应用首次启动会把文件放到自己的 `Lang` 目录，可在游戏语言设置中选择。适用版本和署名见原作者的页面。[维基中文](https://www.nexusmods.com/scavprototype/mods/64)
+安装 `python -m pip install UnityPy==1.25.4`，再在打包命令加上 `--wiki-chinese-json translations/WikiChinese-v2.0.json`。附件原件和供安卓游戏读取的版本都会收录进 APK。兼容版使用通用暂停提示，并用安卓版原有简体中文补齐缺失的旧词条。
+
+首次启动后，在游戏设置的语言列表选择「维基中文 v2.0」。原有语言仍可切换。汉化由 miaosu1097 和维基中文组提供，原页面列出了基准翻译的贡献者。[维基中文](https://www.nexusmods.com/scavprototype/mods/64)

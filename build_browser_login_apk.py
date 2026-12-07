@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import ssl
 import struct
@@ -23,7 +24,9 @@ LOGIN_URI = LOGIN_SCHEME + '://web-login'
 PREVIOUS_API = b'http://103.39.66.4:36283'
 ARM64_BINARY = 'lib/arm64-v8a/libil2cpp.so'
 METADATA = 'assets/bin/Data/Managed/Metadata/global-metadata.dat'
-WIKI_CHINESE_ASSET = 'cu-language/WikiChinese.json'
+UNITY_ASSETS = 'assets/bin/Data/data.unity3d'
+LANGUAGE_ASSETS = 'assets/cu-language'
+WIKI_CHINESE_ORIGINAL = 'assets/cu-language-original/WikiChinese.json'
 NETWORK_CONFIG = """<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">
@@ -74,6 +77,55 @@ def arm64_branch(offset: int, destination: int, *, link: bool = False) -> int:
         raise ValueError('ARM64 跳转超出了指令可表示的范围。')
     opcode = 0x94000000 if link else 0x14000000
     return opcode | ((displacement // 4) & 0x03ffffff)
+
+
+def load_wiki_chinese(path: Path) -> dict:
+    language = json.loads(path.read_text(encoding='utf-8-sig'))
+    if (not isinstance(language, dict) or not isinstance(language.get('name'), str)
+            or not language['name'].strip() or not isinstance(language.get('main'), dict)):
+        raise ValueError('维基中文 JSON 需要包含语言名称 name 和词条对象 main。')
+    quotes = language.get('pauseQuotes')
+    if isinstance(quotes, dict):
+        # 7.0.1 has one generic pause screen and expects a list of strings.
+        quotes = quotes.get('normal')
+        language['pauseQuotes'] = quotes
+    if quotes is not None and (not isinstance(quotes, list)
+                               or any(not isinstance(quote, str) for quote in quotes)):
+        raise ValueError('维基中文 JSON 的暂停提示格式与此游戏版本不兼容。')
+    return language
+
+
+def bundle_languages(decoded: Path, source: Path, wiki_chinese: dict) -> None:
+    import UnityPy
+
+    # When Lang exists, this game enumerates its files instead of the packaged
+    # resources. Copy the original languages into Lang too.
+    resources = UnityPy.load(str(decoded / UNITY_ASSETS))
+    manager = next((obj.read() for obj in resources.objects if obj.type.name == 'ResourceManager'), None)
+    if manager is None:
+        raise ValueError('游戏资源中没有找到原有语言列表。')
+    destination = decoded / LANGUAGE_ASSETS
+    destination.mkdir()
+    for resource_path, pointer in manager.m_Container:
+        if not resource_path.startswith('lang/'):
+            continue
+        asset = pointer.read()
+        if not re.fullmatch(r'[A-Za-z]{2}(?:-[A-Za-z0-9]{2,8})?', asset.m_Name):
+            raise ValueError(f'发现意外的游戏语言资源名称：{asset.m_Name}')
+        (destination / f'{asset.m_Name}.json').write_bytes(asset.m_Script.encode('utf-8'))
+
+    base_chinese = destination / 'zh-CN.json'
+    if not (destination / 'EN.json').is_file() or not base_chinese.is_file():
+        raise ValueError('原有英文或简体中文语言资源未找到。')
+    built_in = json.loads(base_chinese.read_text(encoding='utf-8-sig'))
+    for section in ('main', 'buildings', 'moodles', 'other'):
+        wiki_chinese[section] = built_in[section] | wiki_chinese.get(section, {})
+    (destination / 'WikiChinese.json').write_text(
+        json.dumps(wiki_chinese, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8',
+    )
+    original = decoded / WIKI_CHINESE_ORIGINAL
+    original.parent.mkdir()
+    shutil.copyfile(source, original)
 
 
 def set_game_login(decoded: Path, game_api: str, runtime_game_api: bool, wiki_chinese: bool = False) -> None:
@@ -159,17 +211,18 @@ def main() -> None:
     if args.output.exists():
         parser.error('输出文件已存在，请选择新路径。')
     game_api = args.game_api.rstrip('/') if args.game_api else ('https://game-api.invalid' if args.runtime_game_api else '')
+    wiki_chinese = None
     if args.wiki_chinese_json:
         if not game_api:
             parser.error('--wiki-chinese-json 需要同时指定 --game-api 或 --runtime-game-api。')
         try:
-            language = json.loads(args.wiki_chinese_json.read_text(encoding='utf-8-sig'))
+            wiki_chinese = load_wiki_chinese(args.wiki_chinese_json)
         except (OSError, ValueError) as error:
             parser.error(f'无法读取维基中文 JSON：{error}')
-        if (not isinstance(language, dict) or not isinstance(language.get('name'), str)
-                or not language['name'].strip() or not isinstance(language.get('main'), dict)):
-            parser.error('维基中文 JSON 需要包含语言名称 name 和词条对象 main。')
-    wiki_chinese = args.wiki_chinese_json is not None
+        try:
+            import UnityPy
+        except ImportError:
+            parser.error('内置语言包需要 UnityPy 1.25.4，请运行 python -m pip install UnityPy==1.25.4。')
     if game_api:
         parsed = urlsplit(game_api)
         if (parsed.scheme != 'https' or not parsed.hostname or not game_api.isascii() or
@@ -195,11 +248,9 @@ def main() -> None:
         update_manifest(decoded / 'AndroidManifest.xml', APP_ID + '.webpreview' if args.preview_package else None,
                         bool(game_api))
         if game_api:
-            set_game_login(decoded, game_api, args.runtime_game_api, wiki_chinese)
-        if wiki_chinese:
-            bundled_language = decoded / 'assets' / WIKI_CHINESE_ASSET
-            bundled_language.parent.mkdir(exist_ok=True)
-            shutil.copyfile(args.wiki_chinese_json, bundled_language)
+            set_game_login(decoded, game_api, args.runtime_game_api, wiki_chinese is not None)
+        if wiki_chinese is not None:
+            bundle_languages(decoded, args.wiki_chinese_json, wiki_chinese)
         xml = decoded / 'res' / 'xml'
         raw = decoded / 'res' / 'raw'
         xml.mkdir(exist_ok=True)
