@@ -10,6 +10,8 @@
 
 测试包放在本分支的 `dist/`。克隆本分支后运行 `git lfs pull` 下载 APK，再用 `Join-Button-SHA256SUMS.txt` 核对文件。已签名的 `fresh-install.apk` 适用于尚未安装旧版同包名 APK 的测试设备。覆盖安装时用原 APK 的签名密钥签署 `unsigned-aligned.apk`。
 
+`dist/CasualtiesUnknown-6.6.0-Join-Button-apktool-decoded.zip` 是同一测试包的完整 Apktool 解包结果，校验值在 `Unpacked-SHA256SUMS.txt`。Android 网页登录的 Java 源码在 `android/`，打包及联机补丁在 `build_browser_login_apk.py`。Unity 游戏本体在 APK 中以原生库和资源形式提供。
+
 ## 重新打包
 
 安装 Python 3.10 及以上、JDK 和 Android SDK。以下 CMD 命令使用 Android SDK Platform 36 与 Build Tools 36.0.0，请按实际安装路径调整。将账号联机输入 APK 放在仓库根目录。[Apktool 下载](https://github.com/iBotPeaches/Apktool/releases)
