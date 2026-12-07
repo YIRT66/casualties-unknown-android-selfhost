@@ -4,6 +4,10 @@
 
 同一个 Release 提供重新打包所需的 `CasualtiesUnknown-6.6.0-SelfHost-Account-Relay.apk` 和校验文件 `SHA256SUMS.txt`。
 
+## 验证「加入游戏」按钮
+
+房主使用包含此修改的 APK 建房，在「房主设置」打开「允许中途加入」，然后开始游戏。房主地图加载完成后会再发一次当前的加入状态。让成员在房主加载期间进入大厅并等待，确认地图就绪后「加入游戏」按钮可点。关闭「允许中途加入」后重复，确认按钮保持灰色。
+
 ## 重新打包
 
 安装 Python 3.10 及以上、JDK 和 Android SDK。以下 CMD 命令使用 Android SDK Platform 36 与 Build Tools 36.0.0，请按实际安装路径调整。将账号联机输入 APK 放在仓库根目录。[Apktool 下载](https://github.com/iBotPeaches/Apktool/releases)

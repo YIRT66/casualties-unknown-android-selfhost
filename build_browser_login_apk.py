@@ -75,6 +75,16 @@ def set_game_login(decoded: Path, game_api: str, runtime_game_api: bool) -> None
     for offset in (0x1A5EB88, 0x1A536D8):
         word = 0x14000000 | (((0x1A53AE0 - offset) // 4) & 0x03ffffff)
         struct.pack_into('<I', binary, offset, word)
+
+    # CuServer.OnWorldChanged has restored its stack and LR at this return.
+    # Tail-call BroadcastRunState to refresh the lobby after the host world is ready.
+    # The existing broadcast computes join eligibility using the host's Late Join rule.
+    world_ready_return = 0x1B983E8
+    broadcast_run_state = 0x1B96B50
+    if struct.unpack_from('<I', binary, world_ready_return)[0] != 0xD65F03C0:
+        raise ValueError('客户端的地图就绪函数与已验证的账号联机包不符。')
+    branch_offset = (broadcast_run_state - world_ready_return) // 4
+    struct.pack_into('<I', binary, world_ready_return, 0x14000000 | (branch_offset & 0x03ffffff))
     native.write_bytes(binary)
     legacy = decoded / 'lib' / 'armeabi-v7a'
     if legacy.exists():
