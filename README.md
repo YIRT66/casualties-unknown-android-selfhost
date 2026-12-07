@@ -1,8 +1,8 @@
 # 未知伤亡 Android 联机版
 
-在 [私有 Release](https://github.com/YIRT66/casualties-unknown-android-selfhost/releases/latest) 下载 `CasualtiesUnknown-6.6.0-WebLogin-Android-ARM64-Fixed.apk`。安装包适用于 ARM64、Android 7.0 及以上的设备。使用独立包名 `com.Orsoniks.CasualtiesUnknown.webpreview`，可以与原版同时安装。进入多人联机后，填写游戏主服的 HTTPS 地址，按网页提示登录并返回游戏。
+从 [最新正式版](https://github.com/YIRT66/casualties-unknown-android-selfhost/releases/latest) 下载已签名的 APK。安装包适用于 ARM64、Android 7.0 及以上的设备。使用独立包名 `com.Orsoniks.CasualtiesUnknown.webpreview`，可以与原版同时安装。进入多人联机后，填写游戏主服的 HTTPS 地址，按网页提示登录并返回游戏。
 
-同一个 Release 提供重新打包所需的 `CasualtiesUnknown-6.6.0-SelfHost-Account-Relay.apk` 和校验文件 `SHA256SUMS.txt`。
+[原网页联机版](https://github.com/YIRT66/casualties-unknown-android-selfhost/releases/tag/v6.6.0-web-login) 提供重新打包所需的 `CasualtiesUnknown-6.6.0-SelfHost-Account-Relay.apk` 和校验文件 `SHA256SUMS.txt`。
 
 ## 验证「加入游戏」按钮
 
