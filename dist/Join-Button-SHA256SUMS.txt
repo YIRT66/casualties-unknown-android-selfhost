@@ -1,0 +1,2 @@
+8cbb34e872fe481a4e08f3230c2039c926be5421f6c3ffb4d647543cecb621c4  CasualtiesUnknown-6.6.0-Join-Button-fresh-install.apk
+a8ef8e842420da4c12fb4bf0d6b6a6ab7dc76fd37407b1e8c5bbcfe6cf683977  CasualtiesUnknown-6.6.0-Join-Button-unsigned-aligned.apk

@@ -1,0 +1,3 @@
+8de648f48793a0e7a7922cb9c2aec3064b053e3ace17d7c0c9e2550481a8d2f7  CasualtiesUnknown-6.6.0-WikiChinese-v2.0-fresh-install.apk
+2c6b6e2eba15f721d0ec8be0c7fd21ceb6b65073266eeead058d6682b66a03a1  CasualtiesUnknown-6.6.0-WikiChinese-v2.0-unsigned-aligned.apk
+f49dfde450184abf6cdbd074188b828e2f823d5504b7b3e84eb187038390b14c  CasualtiesUnknown-6.6.0-WikiChinese-v2.0-apktool-decoded.zip

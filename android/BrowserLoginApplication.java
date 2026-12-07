@@ -8,6 +8,11 @@ import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Collections;
 
 public final class BrowserLoginApplication extends Application implements Application.ActivityLifecycleCallbacks {
@@ -17,6 +22,7 @@ public final class BrowserLoginApplication extends Application implements Applic
     @Override
     public void onCreate() {
         super.onCreate();
+        installBundledLanguages();
         String origin = PartnerBrowserActivity.gameOrigin(this);
         if (origin != null || PartnerBrowserActivity.hasEditableGameOrigin(this)) {
             SharedPreferences prefs = getSharedPreferences(getPackageName() + ".v2.playerprefs", MODE_PRIVATE);
@@ -28,6 +34,43 @@ public final class BrowserLoginApplication extends Application implements Applic
         }
         if (Build.VERSION.SDK_INT >= 24 && PartnerBrowserActivity.hasEditableGameOrigin(this)) {
             registerActivityLifecycleCallbacks(this);
+        }
+    }
+
+    private void installBundledLanguages() {
+        try {
+            String[] languages = getAssets().list("cu-language");
+            if (languages == null || languages.length == 0) return;
+            File data = getExternalFilesDir(null);
+            if (data == null) throw new IOException("Unity persistent files directory is unavailable");
+            File directory = new File(data, "Lang");
+            if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) {
+                throw new IOException("Could not create the Lang directory");
+            }
+            for (String name : languages) {
+                if (name.endsWith(".json")) installBundledLanguage(directory, name);
+            }
+        } catch (IOException error) {
+            Log.w("CuWebLogin", "Bundled language installation failed", error);
+        }
+    }
+
+    private void installBundledLanguage(File directory, String name) throws IOException {
+        File target = new File(directory, name);
+        if (target.isFile()) return;
+        File temporary = File.createTempFile("cu-language-", ".tmp", directory);
+        try (InputStream language = getAssets().open("cu-language/" + name)) {
+            try (FileOutputStream output = new FileOutputStream(temporary)) {
+                byte[] buffer = new byte[8192];
+                for (int count; (count = language.read(buffer)) != -1;) {
+                    output.write(buffer, 0, count);
+                }
+            }
+            if (!target.exists() && !temporary.renameTo(target)) {
+                throw new IOException("Could not install the bundled language");
+            }
+        } finally {
+            if (temporary.exists()) temporary.delete();
         }
     }
 
