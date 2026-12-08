@@ -121,6 +121,36 @@ def patch_multiplayer(binary: bytearray) -> None:
     for offset in (0x1B9A21C, 0x1B947E4):
         struct.pack_into('<I', binary, offset, arm64_branch(offset, join_and_refresh, link=True))
 
+    # The guest's Back button takes the same path as Leave Lobby. A host can
+    # still close the room from the dedicated button.
+    lobby_back = 0x1A5EE10
+    struct.pack_into('<IIIIIIII', binary, lobby_back,
+                     0x35000080,  # cbnz w0, lobby_back + 16 (owns lobby)
+                     0xAA1303E0,  # mov x0, x19 (CuMpMenu)
+                     arm64_branch(lobby_back + 8, 0x1A6AB78, link=True),  # OnLeaveLobbyClicked
+                     arm64_branch(lobby_back + 12, 0x1A5EE8C),  # OnBackClicked epilogue
+                     0xF000FAE8,  # adrp x8, #0x39c1000
+                     0xF940D508,  # ldr x8, [x8, #0x1a8] (mpbackblocked)
+                     0xAA1F03E1,  # mov x1, xzr
+                     0xF9400100)  # ldr x0, [x8]
+
+    # Returning from a run keeps the room seat and reconnects the game link.
+    # Clear both WantsRun and HostInRun until that link reports the host state.
+    struct.pack_into('<I', binary, 0x1B2C9A4, 0x7900491F)  # strh wzr, [x8, #0x24]
+
+    # OnLeave invalidates the outstanding attestation. Cancel its deadlines
+    # too, so a timeout from the abandoned room cannot clear the next room.
+    clear_lobby_timers = late_join + 32
+    leave_attest_generation = 0x1B2659C
+    struct.pack_into('<IIIII', binary, clear_lobby_timers,
+                     0xB9008A68,  # str w8, [x19, #0x88] (_attestGen)
+                     0xB9005E7F,  # str wzr, [x19, #0x5c] (_connectDeadline)
+                     0xB900627F,  # str wzr, [x19, #0x60] (_gameConnectDeadline)
+                     0xB9008E7F,  # str wzr, [x19, #0x8c] (_nextGameConnectRetry)
+                     arm64_branch(clear_lobby_timers + 16, leave_attest_generation + 4))
+    struct.pack_into('<I', binary, leave_attest_generation,
+                     arm64_branch(leave_attest_generation, clear_lobby_timers))
+
     # OnSeedCaptured sends the loading state. OnWorldChanged finishes updating
     # the host map and its players, then republishes the state to the room.
     world_ready_return = 0x1B983E8
@@ -145,10 +175,12 @@ def load_wiki_chinese(path: Path) -> dict:
 
 def bundle_languages(decoded: Path, source: Path, wiki_chinese: dict) -> None:
     import UnityPy
+    from UnityPy.enums import TextureFormat
 
     # When Lang exists, this game enumerates its files instead of the packaged
     # resources. Copy the original languages into Lang too.
-    resources = UnityPy.load(str(decoded / UNITY_ASSETS))
+    unity_assets = decoded / UNITY_ASSETS
+    resources = UnityPy.load(str(unity_assets))
     manager = next((obj.read() for obj in resources.objects if obj.type.name == 'ResourceManager'), None)
     if manager is None:
         raise ValueError('游戏资源中没有找到原有语言列表。')
@@ -183,6 +215,22 @@ def bundle_languages(decoded: Path, source: Path, wiki_chinese: dict) -> None:
     original = decoded / WIKI_CHINESE_ORIGINAL
     original.parent.mkdir()
     shutil.copyfile(source, original)
+
+    # The game's dynamic CJK font appends new glyphs into its current atlas.
+    # ETC2 textures can show the baked glyphs but cannot be updated by TMP.
+    atlases = []
+    for obj in resources.objects:
+        if obj.type.name == 'Texture2D' and obj.peek_name().startswith('unifont-17.0.04 Atlas'):
+            atlases.append(obj.read())
+    if len(atlases) != 6 or any(atlas.m_TextureFormat != TextureFormat.ETC2_RGBA8 or
+                                (atlas.m_Width, atlas.m_Height) != (1024, 1024) or
+                                not atlas.m_IsReadable for atlas in atlases):
+        raise ValueError('客户端的中文备用字体与已验证的账号联机包不符。')
+    for atlas in atlases:
+        # Preserve the existing glyph rectangles and their alpha values.
+        atlas.set_image(atlas.image, TextureFormat.Alpha8)
+        atlas.save()
+    unity_assets.write_bytes(resources.file.save(packer='lz4'))
 
 
 def set_game_login(decoded: Path, game_api: str, runtime_game_api: bool, wiki_chinese: bool = False) -> None:
@@ -333,6 +381,8 @@ def main() -> None:
             if game_api:
                 unchanged = [entry for entry in unchanged if entry.filename not in (ARM64_BINARY, METADATA)
                              and not entry.filename.startswith('lib/armeabi-v7a/')]
+            if language_source is not None:
+                unchanged = [entry for entry in unchanged if entry.filename != UNITY_ASSETS]
             if not unchanged or any(output.getinfo(entry.filename).CRC != entry.CRC for entry in unchanged):
                 raise ValueError('打包后原游戏资源校验失败。')
         shutil.copyfile(built, args.output)

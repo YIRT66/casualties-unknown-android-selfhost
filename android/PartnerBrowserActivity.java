@@ -23,6 +23,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.InputStream;
 import java.io.ByteArrayOutputStream;
@@ -46,6 +47,10 @@ public final class PartnerBrowserActivity extends Activity {
     private static final String RETURN_PATH = "/api/v1/auth/game/return";
     private static final String ASK_FOR_ORIGIN = "configure";
     private static final String SETTINGS = "cu-game-login-settings";
+    private static final String RELAY_HOST_KEY = "cu_relay_host";
+    private static final String RELAY_PORT_KEY = "cu_relay_port";
+    private static final String DEFAULT_RELAY_HOST = "103.39.66.4";
+    private static final int DEFAULT_RELAY_PORT = 36028;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private WebView web;
     private TextView status;
@@ -53,6 +58,7 @@ public final class PartnerBrowserActivity extends Activity {
     private String verifier;
     private String requestId;
     private boolean closing;
+    private boolean starting;
     private boolean redeeming;
     private boolean clickedPartner;
 
@@ -74,15 +80,23 @@ public final class PartnerBrowserActivity extends Activity {
         LinearLayout toolbar = new LinearLayout(this);
         Button back = new Button(this);
         back.setText("返回游戏");
-        back.setOnClickListener(view -> finish());
+        back.setOnClickListener(view -> closeLogin());
         toolbar.addView(back, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         Button home = new Button(this);
         home.setText("社区登录");
-        home.setOnClickListener(view -> web.loadUrl(PARTNER_HOME + "reception/account/Login.html"));
+        home.setOnClickListener(view -> {
+            if (starting || redeeming) return;
+            if (origin != null && requestId == null) startGameLogin();
+            else web.loadUrl(PARTNER_HOME + "reception/account/Login.html");
+        });
         toolbar.addView(home, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         Button continueButton = new Button(this);
         continueButton.setText("进入 Universal API");
-        continueButton.setOnClickListener(view -> web.loadUrl(ENTRY));
+        continueButton.setOnClickListener(view -> {
+            if (starting || redeeming) return;
+            if (origin != null && requestId == null) startGameLogin();
+            else web.loadUrl(ENTRY);
+        });
         toolbar.addView(continueButton, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2));
         if (editableOrigin) {
             Button server = new Button(this);
@@ -127,6 +141,7 @@ public final class PartnerBrowserActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                if (closing) return;
                 if (!isTrustedPage(url)) {
                     view.stopLoading();
                     status.setText("已拦截未知登录地址");
@@ -137,7 +152,9 @@ public final class PartnerBrowserActivity extends Activity {
                     redeem();
                     return;
                 }
-                status.setText(PARTNER_HOST.equals(Uri.parse(url).getHost()) ? "合作方网页登录" : "Universal API");
+                if (!starting && !redeeming) {
+                    status.setText(PARTNER_HOST.equals(Uri.parse(url).getHost()) ? "合作方网页登录" : "Universal API");
+                }
             }
 
             @Override
@@ -158,12 +175,20 @@ public final class PartnerBrowserActivity extends Activity {
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame()) status.setText("登录页面加载失败，请返回后重试");
+                if (!closing && !redeeming && request.isForMainFrame()) {
+                    loginFailed("登录页面加载失败");
+                }
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+                if (!closing && !redeeming && request.isForMainFrame()) {
+                    loginFailed("登录页面返回 HTTP " + response.getStatusCode());
+                }
             }
         });
         if (origin == null) web.loadUrl(PARTNER_HOME);
         else {
-            status.setText("正在建立游戏登录请求…");
             startGameLogin();
             ui.postDelayed(this::watchCommunityLogin, 900);
         }
@@ -205,27 +230,72 @@ public final class PartnerBrowserActivity extends Activity {
         }
     }
 
+    private static URI relayAddress(String value) {
+        try {
+            URI address = new URI("udp://" + value);
+            if (address.getHost() == null || address.getPort() < 1 || address.getPort() > 65535 ||
+                    address.getUserInfo() != null || !address.getRawPath().isEmpty() ||
+                    address.getRawQuery() != null || address.getRawFragment() != null) return null;
+            return address;
+        } catch (URISyntaxException error) {
+            return null;
+        }
+    }
+
     private void showGameOriginDialog() {
+        SharedPreferences gamePrefs = getSharedPreferences(getPackageName() + ".v2.playerprefs", MODE_PRIVATE);
         EditText input = new EditText(this);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         input.setSingleLine();
         input.setHint("https://game.example.com");
         if (origin != null) input.setText(origin);
+
+        EditText relayInput = new EditText(this);
+        relayInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        relayInput.setSingleLine();
+        relayInput.setHint("联机 UDP 中继（主机:端口）");
+        String relayHost = gamePrefs.getString(RELAY_HOST_KEY, DEFAULT_RELAY_HOST);
+        if (relayHost.indexOf(':') >= 0 && !relayHost.startsWith("[")) relayHost = "[" + relayHost + "]";
+        relayInput.setText(relayHost + ":" + gamePrefs.getInt(RELAY_PORT_KEY, DEFAULT_RELAY_PORT));
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        TextView originLabel = new TextView(this);
+        originLabel.setText("账号服务 HTTPS 地址");
+        fields.addView(originLabel);
+        fields.addView(input);
+        TextView relayLabel = new TextView(this);
+        relayLabel.setText("联机中继 UDP 地址");
+        fields.addView(relayLabel);
+        fields.addView(relayInput);
+
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("游戏主服地址")
-                .setMessage("填写 Windows 游戏主服的公网 HTTPS 地址。")
-                .setView(input)
-                .setNegativeButton("取消", (window, value) -> { if (web == null) finish(); })
+                .setTitle("游戏主服设置")
+                .setMessage("账号服务与 UDP 中继应指向同一套主服。UDP 地址留空会还原默认中继。")
+                .setView(fields)
+                .setNegativeButton("取消", (window, value) -> { if (web == null) closeLogin(); })
                 .setPositiveButton("设置并登录", null)
                 .create();
-        dialog.setOnCancelListener(window -> { if (web == null) finish(); });
+        dialog.setOnCancelListener(window -> { if (web == null) closeLogin(); });
         dialog.setOnShowListener(window -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String address = normalizedHttpsOrigin(input.getText().toString());
             if (address == null) {
                 input.setError("请输入 HTTPS 域名或 IP，可附端口");
                 return;
             }
-            SharedPreferences.Editor prefs = getSharedPreferences(getPackageName() + ".v2.playerprefs", MODE_PRIVATE).edit();
+            String relayText = relayInput.getText().toString().trim();
+            URI relay = relayText.isEmpty() ? null : relayAddress(relayText);
+            if (!relayText.isEmpty() && relay == null) {
+                relayInput.setError("请输入主机和 UDP 端口，例如 relay.example.com:36028");
+                return;
+            }
+            SharedPreferences.Editor prefs = gamePrefs.edit();
+            if (relay == null) {
+                prefs.remove(RELAY_HOST_KEY).remove(RELAY_PORT_KEY);
+            } else {
+                String host = relay.getHost();
+                if (host.startsWith("[")) host = host.substring(1, host.length() - 1);
+                prefs.putString(RELAY_HOST_KEY, host).putInt(RELAY_PORT_KEY, relay.getPort());
+            }
             if (!address.equals(origin)) {
                 prefs.remove("cu_auth_token").remove("cu_auth_userid").remove("cu_auth_username")
                         .remove("cu_browser_login_origin");
@@ -238,12 +308,20 @@ public final class PartnerBrowserActivity extends Activity {
             }
             dialog.dismiss();
             getIntent().removeExtra(EDIT_ORIGIN);
+            closing = true;
             recreate();
         }));
         dialog.show();
     }
 
     private void startGameLogin() {
+        if (starting || redeeming || closing) return;
+        starting = true;
+        requestId = null;
+        verifier = null;
+        clickedPartner = false;
+        web.stopLoading();
+        status.setText("正在建立游戏登录请求…");
         new Thread(() -> {
             try {
                 byte[] random = new byte[32];
@@ -255,24 +333,30 @@ public final class PartnerBrowserActivity extends Activity {
                 if (!id.matches("[A-Za-z0-9_-]{43}")) throw new IOException("invalid game request");
                 ui.post(() -> {
                     if (closing) return;
+                    starting = false;
                     verifier = secret;
                     requestId = id;
                     web.loadUrl(SITE + "/api/v1/auth/game/browser/" + requestId);
                 });
             } catch (Exception error) {
-                ui.post(() -> { if (!closing) status.setText("游戏登录接口暂不可用，请返回后重试"); });
+                ui.post(() -> {
+                    if (closing) return;
+                    starting = false;
+                    status.setText("游戏登录接口暂不可用，点「进入 Universal API」重试");
+                });
             }
         }, "CuWebLogin-start").start();
     }
 
     private void watchCommunityLogin() {
-        if (closing || redeeming) return;
+        if (closing) return;
         String url = web.getUrl();
-        if (requestId != null && url != null && isTrustedPage(url) && PARTNER_HOST.equals(Uri.parse(url).getHost())
+        if (!redeeming && requestId != null && url != null && isTrustedPage(url) && PARTNER_HOST.equals(Uri.parse(url).getHost())
                 && !ENTRY.equals(url) && !clickedPartner) {
             web.evaluateJavascript("(function(){try{var a=JSON.parse(localStorage.getItem('auth_user')||'null');"
                     + "return Boolean(a&&a.uid)}catch(e){return false}})()", value -> {
-                if (!closing && "true".equals(value) && url.equals(web.getUrl())) web.loadUrl(ENTRY);
+                if (!closing && !starting && !redeeming && requestId != null &&
+                        "true".equals(value) && url.equals(web.getUrl())) web.loadUrl(ENTRY);
             });
         }
         ui.postDelayed(this::watchCommunityLogin, 900);
@@ -280,12 +364,16 @@ public final class PartnerBrowserActivity extends Activity {
 
     private boolean isGameReturn(String url) {
         Uri parsed = Uri.parse(url);
-        return requestId != null && isTrustedPage(url)
+        return origin != null && isTrustedPage(url)
                 && WEBSITE_HOST.equals(parsed.getHost()) && RETURN_PATH.equals(parsed.getPath());
     }
 
     private void redeem() {
         if (redeeming || closing) return;
+        if (requestId == null || verifier == null) {
+            if (!starting) status.setText("游戏登录请求已失效，点「进入 Universal API」重试");
+            return;
+        }
         redeeming = true;
         status.setText("正在领取游戏会话…");
         final String id = requestId;
@@ -300,7 +388,7 @@ public final class PartnerBrowserActivity extends Activity {
                 String token = session.getString("token");
                 if (!account.matches("[a-z0-9]{15}") || !username.matches("[A-Za-z0-9_]{3,20}")
                         || !token.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))
-                    throw new IOException("invalid game session");
+                    throw new JSONException("invalid game session");
                 ui.post(() -> {
                     if (closing) return;
                     boolean saved = getSharedPreferences(getPackageName() + ".v2.playerprefs", MODE_PRIVATE).edit()
@@ -312,7 +400,7 @@ public final class PartnerBrowserActivity extends Activity {
                             .putString("cu_relay_http_url", origin)
                             .commit();
                     if (!saved) {
-                        status.setText("无法保存游戏会话，请重新登录");
+                        loginFailed("无法保存游戏会话");
                         return;
                     }
                     Intent restart = new Intent().setClassName(this,
@@ -320,12 +408,33 @@ public final class PartnerBrowserActivity extends Activity {
                     restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     restart.putExtra("cu_main_pid", android.os.Process.myPid());
                     startActivity(restart);
-                    finish();
+                    closeLogin();
                 });
+            } catch (HttpFailure error) {
+                ui.post(() -> loginFailed("游戏主服返回 HTTP " + error.status));
+            } catch (JSONException error) {
+                ui.post(() -> loginFailed("游戏主服返回的会话格式错误"));
             } catch (Exception error) {
-                ui.post(() -> { if (!closing) status.setText("游戏主服未签发会话，请返回后重新登录"); });
+                ui.post(() -> loginFailed("无法领取游戏会话，请检查主服连接"));
             }
         }, "CuWebLogin-exchange").start();
+    }
+
+    private void loginFailed(String message) {
+        if (closing) return;
+        redeeming = false;
+        requestId = null;
+        verifier = null;
+        status.setText(message + "，点「进入 Universal API」重试");
+    }
+
+    private static final class HttpFailure extends IOException {
+        final int status;
+
+        HttpFailure(int status) {
+            super("HTTP " + status);
+            this.status = status;
+        }
     }
 
     private static JSONObject post(String url, JSONObject input) throws Exception {
@@ -340,7 +449,8 @@ public final class PartnerBrowserActivity extends Activity {
             try (java.io.OutputStream output = connection.getOutputStream()) {
                 output.write(input.toString().getBytes(StandardCharsets.UTF_8));
             }
-            if (connection.getResponseCode() != 200) throw new IOException("game login request failed");
+            int responseStatus = connection.getResponseCode();
+            if (responseStatus != 200) throw new HttpFailure(responseStatus);
             try (InputStream response = connection.getInputStream()) {
                 return new JSONObject(readText(response, 32768));
             }
@@ -378,8 +488,13 @@ public final class PartnerBrowserActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (web != null && web.canGoBack()) web.goBack();
-        else super.onBackPressed();
+        if (!starting && !redeeming && web != null && web.canGoBack()) web.goBack();
+        else closeLogin();
+    }
+
+    private void closeLogin() {
+        closing = true;
+        finish();
     }
 
     @Override
