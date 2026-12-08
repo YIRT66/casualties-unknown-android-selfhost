@@ -9,7 +9,10 @@ import android.content.pm.ShortcutManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
+import java.io.DataInputStream;
+import java.io.EOFException;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,15 +20,16 @@ import java.util.Collections;
 
 public final class BrowserLoginApplication extends Application implements Application.ActivityLifecycleCallbacks {
     private static final String UNITY_ACTIVITY = "com.casualtiesport.render.CuUnityActivity";
+    private static final String WIKI_LOCALE = "WikiChinese";
     private boolean offeredSetup;
 
     @Override
     public void onCreate() {
         super.onCreate();
-        installBundledLanguages();
+        SharedPreferences prefs = getSharedPreferences(getPackageName() + ".v2.playerprefs", MODE_PRIVATE);
+        installBundledLanguages(prefs);
         String origin = PartnerBrowserActivity.gameOrigin(this);
         if (origin != null || PartnerBrowserActivity.hasEditableGameOrigin(this)) {
-            SharedPreferences prefs = getSharedPreferences(getPackageName() + ".v2.playerprefs", MODE_PRIVATE);
             SharedPreferences.Editor edit = prefs.edit();
             if (origin == null || !origin.equals(prefs.getString("cu_browser_login_origin", ""))) {
                 edit.remove("cu_auth_token").remove("cu_auth_userid").remove("cu_auth_username");
@@ -37,7 +41,7 @@ public final class BrowserLoginApplication extends Application implements Applic
         }
     }
 
-    private void installBundledLanguages() {
+    private void installBundledLanguages(SharedPreferences prefs) {
         try {
             String[] languages = getAssets().list("cu-language");
             if (languages == null || languages.length == 0) return;
@@ -48,29 +52,52 @@ public final class BrowserLoginApplication extends Application implements Applic
                 throw new IOException("Could not create the Lang directory");
             }
             for (String name : languages) {
-                if (name.endsWith(".json")) installBundledLanguage(directory, name);
+                if (!name.endsWith(".json")) continue;
+                boolean wiki = name.equals(WIKI_LOCALE + ".json");
+                installBundledLanguage(directory, name, wiki || name.equals("zh-CN.json") || name.equals("EN.json"));
+                if (wiki && prefs.getString("locale", "").isEmpty()) {
+                    prefs.edit().putString("locale", WIKI_LOCALE).commit();
+                }
             }
         } catch (IOException error) {
             Log.w("CuWebLogin", "Bundled language installation failed", error);
         }
     }
 
-    private void installBundledLanguage(File directory, String name) throws IOException {
+    private void installBundledLanguage(File directory, String name, boolean refresh) throws IOException {
         File target = new File(directory, name);
-        if (target.isFile()) return;
+        String asset = "cu-language/" + name;
+        if (target.isFile() && (!refresh || matchesBundledLanguage(target, asset))) return;
         File temporary = File.createTempFile("cu-language-", ".tmp", directory);
-        try (InputStream language = getAssets().open("cu-language/" + name)) {
+        try (InputStream language = getAssets().open(asset)) {
             try (FileOutputStream output = new FileOutputStream(temporary)) {
                 byte[] buffer = new byte[8192];
                 for (int count; (count = language.read(buffer)) != -1;) {
                     output.write(buffer, 0, count);
                 }
             }
-            if (!target.exists() && !temporary.renameTo(target)) {
+            if ((refresh || !target.exists()) && !temporary.renameTo(target)) {
                 throw new IOException("Could not install the bundled language");
             }
         } finally {
             if (temporary.exists()) temporary.delete();
+        }
+    }
+
+    private boolean matchesBundledLanguage(File target, String asset) throws IOException {
+        byte[] expected = new byte[8192];
+        byte[] actual = new byte[expected.length];
+        try (InputStream language = getAssets().open(asset);
+                DataInputStream installed = new DataInputStream(new FileInputStream(target))) {
+            for (int count; (count = language.read(expected)) != -1;) {
+                installed.readFully(actual, 0, count);
+                for (int offset = 0; offset < count; offset++) {
+                    if (expected[offset] != actual[offset]) return false;
+                }
+            }
+            return installed.read() == -1;
+        } catch (EOFException truncated) {
+            return false;
         }
     }
 

@@ -27,6 +27,10 @@ METADATA = 'assets/bin/Data/Managed/Metadata/global-metadata.dat'
 UNITY_ASSETS = 'assets/bin/Data/data.unity3d'
 LANGUAGE_ASSETS = 'assets/cu-language'
 WIKI_CHINESE_ORIGINAL = 'assets/cu-language-original/WikiChinese.json'
+TRANSLATIONS = Path(__file__).resolve().parent / 'translations'
+WIKI_CHINESE_SOURCE = TRANSLATIONS / 'WikiChinese-v2.0.json'
+LOBBY_CHINESE_SOURCE = TRANSLATIONS / 'AndroidLobby-zh-CN.json'
+LATE_JOIN_LABEL = 'runsethdrmplatejoin'
 NETWORK_CONFIG = """<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">
@@ -79,6 +83,50 @@ def arm64_branch(offset: int, destination: int, *, link: bool = False) -> int:
     return opcode | ((displacement // 4) & 0x03ffffff)
 
 
+def patch_multiplayer(binary: bytearray) -> None:
+    # All addresses here are file offsets for the SHA-256-checked ARM64 input.
+    # CuHostRules.get_LateJoin always returns true, including for existing saves.
+    late_join = 0x1AFDB04
+    ret = 0xD65F03C0
+    struct.pack_into('<II', binary, late_join, 0x52800020, ret)  # mov w0, #1 / ret
+
+    # Construct a read-only RunSettingHeader for this row instead of a toggle.
+    # x22 holds the initialized RunSettingHeader_TypeInfo slot.
+    struct.pack_into('<I', binary, 0x19496FC, 0xF94002C0)  # ldr x0, [x22]
+
+    # Keep the guest settings panel readable while its controls are locked.
+    struct.pack_into('<I', binary, 0x1A60B18, 0x1E2E1000)  # fmov s0, #1.0
+
+    # SendRunState already checks InRun and connectivity. Also require
+    # HostWorldReady before advertising that the join button is available.
+    send_run_state = 0x1B96880
+    struct.pack_into('<IIII', binary, 0x1B96960,
+                     0xF94002A8,  # ldr x8, [x21] (CuServer class)
+                     0xF9405D08,  # ldr x8, [x8, #0xb8] (static fields)
+                     0x39415100,  # ldrb w0, [x8, #0x54] (HostWorldReady)
+                     arm64_branch(0x1B9696C, 0x1B96988))
+
+    # Stock relay admission sends a snapshot after the optional SessionStart.
+    # Use the same ordering for direct admission and after a join request.
+    # The old LateJoin getter body is unreachable after the new early return.
+    join_and_refresh = late_join + 8
+    send_session_start = 0x1B95EFC
+    struct.pack_into('<IIIIII', binary, join_and_refresh,
+                     0xA9BF7BF3,  # stp x19, x30, [sp, #-16]!
+                     0xAA0003F3,  # mov x19, x0
+                     arm64_branch(join_and_refresh + 8, send_session_start, link=True),
+                     0xAA1303E0,  # mov x0, x19
+                     0xA8C17BF3,  # ldp x19, x30, [sp], #16
+                     arm64_branch(join_and_refresh + 20, send_run_state))
+    for offset in (0x1B9A21C, 0x1B947E4):
+        struct.pack_into('<I', binary, offset, arm64_branch(offset, join_and_refresh, link=True))
+
+    # OnSeedCaptured sends the loading state. OnWorldChanged finishes updating
+    # the host map and its players, then republishes the state to the room.
+    world_ready_return = 0x1B983E8
+    struct.pack_into('<I', binary, world_ready_return, arm64_branch(world_ready_return, 0x1B96B50))
+
+
 def load_wiki_chinese(path: Path) -> dict:
     language = json.loads(path.read_text(encoding='utf-8-sig'))
     if (not isinstance(language, dict) or not isinstance(language.get('name'), str)
@@ -106,23 +154,32 @@ def bundle_languages(decoded: Path, source: Path, wiki_chinese: dict) -> None:
         raise ValueError('游戏资源中没有找到原有语言列表。')
     destination = decoded / LANGUAGE_ASSETS
     destination.mkdir()
+    languages = {}
     for resource_path, pointer in manager.m_Container:
         if not resource_path.startswith('lang/'):
             continue
         asset = pointer.read()
         if not re.fullmatch(r'[A-Za-z]{2}(?:-[A-Za-z0-9]{2,8})?', asset.m_Name):
             raise ValueError(f'发现意外的游戏语言资源名称：{asset.m_Name}')
-        (destination / f'{asset.m_Name}.json').write_bytes(asset.m_Script.encode('utf-8'))
+        language = json.loads(asset.m_Script.lstrip('\ufeff'))
+        language['other'][LATE_JOIN_LABEL] = 'Mid-run join: always on'
+        languages[asset.m_Name] = language
 
-    base_chinese = destination / 'zh-CN.json'
-    if not (destination / 'EN.json').is_file() or not base_chinese.is_file():
+    if not {'EN', 'zh-CN'} <= languages.keys():
         raise ValueError('原有英文或简体中文语言资源未找到。')
-    built_in = json.loads(base_chinese.read_text(encoding='utf-8-sig'))
+    chinese = languages['zh-CN']
+    lobby = json.loads(LOBBY_CHINESE_SOURCE.read_text(encoding='utf-8'))
+    if lobby.keys() - languages['EN']['other'].keys():
+        raise ValueError('联机汉化含有此游戏版本不支持的词条。')
     for section in ('main', 'buildings', 'moodles', 'other'):
-        wiki_chinese[section] = built_in[section] | wiki_chinese.get(section, {})
-    (destination / 'WikiChinese.json').write_text(
-        json.dumps(wiki_chinese, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8',
-    )
+        wiki_chinese[section] = chinese[section] | wiki_chinese.get(section, {})
+    wiki_chinese['other'].update(lobby)
+    chinese['other'].update(lobby)
+    languages['WikiChinese'] = wiki_chinese
+    for name, language in languages.items():
+        (destination / f'{name}.json').write_text(
+            json.dumps(language, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8',
+        )
     original = decoded / WIKI_CHINESE_ORIGINAL
     original.parent.mkdir()
     shutil.copyfile(source, original)
@@ -137,14 +194,7 @@ def set_game_login(decoded: Path, game_api: str, runtime_game_api: bool, wiki_ch
     for offset in (0x1A5EB88, 0x1A536D8):
         struct.pack_into('<I', binary, offset, arm64_branch(offset, 0x1A53AE0))
 
-    # CuServer.OnWorldChanged has restored its stack and LR at this return.
-    # Tail-call BroadcastRunState to refresh the lobby after the host world is ready.
-    # The existing broadcast computes join eligibility using the host's Late Join rule.
-    world_ready_return = 0x1B983E8
-    broadcast_run_state = 0x1B96B50
-    if struct.unpack_from('<I', binary, world_ready_return)[0] != 0xD65F03C0:
-        raise ValueError('客户端的地图就绪函数与已验证的账号联机包不符。')
-    struct.pack_into('<I', binary, world_ready_return, arm64_branch(world_ready_return, broadcast_run_state))
+    patch_multiplayer(binary)
     if wiki_chinese:
         # On Android dataPath points to the APK. Locale's JSON enumeration and
         # loading calls need the writable persistentDataPath/Lang directory.
@@ -199,7 +249,8 @@ def main() -> None:
     parser.add_argument('--apktool', type=Path, required=True)
     parser.add_argument('--android-jar', type=Path, required=True)
     parser.add_argument('--build-tools', type=Path, required=True)
-    parser.add_argument('--wiki-chinese-json', type=Path, metavar='FILE', help='打包已获准内置的维基中文 JSON 原文件')
+    parser.add_argument('--wiki-chinese-json', type=Path, metavar='FILE',
+                        help='覆盖联机包默认内置的维基中文 v2.0 JSON 原文件')
     parser.add_argument('--preview-package', action='store_true',
                         help='使用独立包名，便于保留原版并安装浏览器预览')
     game_api_flags = parser.add_mutually_exclusive_group()
@@ -212,11 +263,12 @@ def main() -> None:
         parser.error('输出文件已存在，请选择新路径。')
     game_api = args.game_api.rstrip('/') if args.game_api else ('https://game-api.invalid' if args.runtime_game_api else '')
     wiki_chinese = None
-    if args.wiki_chinese_json:
-        if not game_api:
-            parser.error('--wiki-chinese-json 需要同时指定 --game-api 或 --runtime-game-api。')
+    if args.wiki_chinese_json and not game_api:
+        parser.error('--wiki-chinese-json 需要同时指定 --game-api 或 --runtime-game-api。')
+    language_source = (args.wiki_chinese_json or WIKI_CHINESE_SOURCE) if game_api else None
+    if language_source is not None:
         try:
-            wiki_chinese = load_wiki_chinese(args.wiki_chinese_json)
+            wiki_chinese = load_wiki_chinese(language_source)
         except (OSError, ValueError) as error:
             parser.error(f'无法读取维基中文 JSON：{error}')
         try:
@@ -249,8 +301,8 @@ def main() -> None:
                         bool(game_api))
         if game_api:
             set_game_login(decoded, game_api, args.runtime_game_api, wiki_chinese is not None)
-        if wiki_chinese is not None:
-            bundle_languages(decoded, args.wiki_chinese_json, wiki_chinese)
+        if language_source is not None:
+            bundle_languages(decoded, language_source, wiki_chinese)
         xml = decoded / 'res' / 'xml'
         raw = decoded / 'res' / 'raw'
         xml.mkdir(exist_ok=True)
