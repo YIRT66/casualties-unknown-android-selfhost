@@ -74,7 +74,7 @@ public final class PartnerBrowserActivity extends Activity {
         }
         origin = gameOrigin(this);
         if (getIntent().getBooleanExtra(EDIT_PLAYER_NAME, false)) {
-            showPlayerNameDialog(null, null);
+            showPlayerNameDialog(null, null, null);
             return;
         }
         boolean editableOrigin = hasEditableGameOrigin(this);
@@ -383,7 +383,7 @@ public final class PartnerBrowserActivity extends Activity {
         return context.getSharedPreferences(context.getPackageName() + ".v2.playerprefs", MODE_PRIVATE);
     }
 
-    private void showPlayerNameDialog(String account, String token) {
+    private void showPlayerNameDialog(String account, String accountName, String token) {
         EditText input = new EditText(this);
         input.setSingleLine();
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -404,7 +404,7 @@ public final class PartnerBrowserActivity extends Activity {
                 input.setError("只允许 3–20 个英文字母");
                 return;
             }
-            if (!savePlayerSession(name, account, token)) {
+            if (!savePlayerSession(name, account, accountName, token)) {
                 input.setError("保存失败，请重试");
                 return;
             }
@@ -419,13 +419,12 @@ public final class PartnerBrowserActivity extends Activity {
         else loginFailed("需要设置游戏昵称才能完成登录");
     }
 
-    private boolean savePlayerSession(String name, String account, String token) {
-        SharedPreferences.Editor prefs = gamePrefs(this).edit()
-                .putString(PLAYER_NAME, name)
-                .putString("cu_auth_username", name);
+    private boolean savePlayerSession(String name, String account, String accountName, String token) {
+        SharedPreferences.Editor prefs = gamePrefs(this).edit().putString(PLAYER_NAME, name);
         if (token != null) {
             prefs.putString("cu_auth_token", token)
                     .putString("cu_auth_userid", account)
+                    .putString("cu_auth_username", accountName)
                     .putString("cu_browser_login_origin", origin)
                     .putString("cu_accounts_url", origin)
                     .putString("cu_relay_http_url", origin);
@@ -457,6 +456,7 @@ public final class PartnerBrowserActivity extends Activity {
                         new JSONObject().put("requestId", id).put("verifier", secret));
                 JSONObject record = session.getJSONObject("record");
                 String account = record.getString("id");
+                String accountName = record.optString("username", "");
                 String token = session.getString("token");
                 if (!account.matches("[a-z0-9]{15}")
                         || !token.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))
@@ -465,8 +465,8 @@ public final class PartnerBrowserActivity extends Activity {
                     if (closing) return;
                     String name = playerName(this);
                     if (!name.matches("[A-Za-z]{3,20}")) {
-                        showPlayerNameDialog(account, token);
-                    } else if (savePlayerSession(name, account, token)) {
+                        showPlayerNameDialog(account, accountName, token);
+                    } else if (savePlayerSession(name, account, accountName, token)) {
                         restartGame();
                     } else {
                         loginFailed("无法保存游戏会话");

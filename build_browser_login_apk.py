@@ -163,6 +163,7 @@ def patch_multiplayer(binary: bytearray) -> None:
     struct.pack_into('<I', binary, world_ready_return, arm64_branch(world_ready_return, 0x1B96B50))
 
     patch_join_sync(binary, send_run_state)
+    patch_player_nickname(binary)
 
 
 def patch_join_sync(binary: bytearray, send_run_state: int) -> None:
@@ -278,6 +279,94 @@ def patch_join_sync(binary: bytearray, send_run_state: int) -> None:
                      0xD000F0D9,  # adrp x25, WorldGeneration_TypeInfo slot page
                      0xF947DF39,  # ldr x25, [x25, #0xfb8]
                      arm64_branch(failed_read + 32, 0x1B9799C))
+
+
+def patch_player_nickname(binary: bytearray) -> None:
+    # Unity refreshes cu_auth_username from the account server. Read the
+    # local preference separately, in the unused SessionStart logging code.
+    read_nickname = 0x1B966B0
+    nickname_key = read_nickname + 44
+    key = b'cu_local_player_name\0'
+    struct.pack_into('<11I', binary, read_nickname,
+                     0xF81F0FFE,  # str x30, [sp, #-16]!
+                     0x10000140,  # adr x0, nickname_key
+                     arm64_branch(read_nickname + 8, 0x1789A80, link=True),  # il2cpp_string_new
+                     0xAA1F03E1,  # mov x1, xzr
+                     arm64_branch(read_nickname + 16, 0x35A4FE0, link=True),  # PlayerPrefs.GetString(key)
+                     0xB4000080,  # cbz x0, restore
+                     0xB9401008,  # ldr w8, [x0, #0x10] (string length)
+                     0x7100011F,  # cmp w8, #0
+                     0x9A9F1000,  # csel x0, x0, xzr, ne
+                     0xF84107FE,  # restore: ldr x30, [sp], #16
+                     0xD65F03C0)  # ret
+    binary[nickname_key:nickname_key + len(key)] = key
+
+    # The host's initial player display name may use the nickname. The
+    # relay handshake and account checks still call CuAccounts.PlayerName.
+    host_name = 0x1B966F4
+    struct.pack_into('<6I', binary, host_name,
+                     0xF81F0FFE,  # str x30, [sp, #-16]!
+                     arm64_branch(host_name + 4, read_nickname, link=True),
+                     0xF84107FE,  # ldr x30, [sp], #16
+                     0xB5000040,  # cbnz x0, ret
+                     arm64_branch(host_name + 16, 0x1A74D68),  # CuAccounts.PlayerName fallback
+                     0xD65F03C0)  # ret
+    struct.pack_into('<I', binary, 0x1B91590, arm64_branch(0x1B91590, host_name, link=True))
+
+    # After Welcome, the host has admitted the player using the original
+    # name. RequestSetName(0, nickname) renames only the sender and publishes
+    # the existing game roster without changing the saved rejoin key.
+    welcome_log = 0x1AB3B44
+    rename_guard = 0x1ABAFB8
+    struct.pack_into('<I', binary, rename_guard,
+                     arm64_branch(rename_guard, 0x1AB717C, link=True))  # CuClient.IsConnected
+    struct.pack_into('<7I', binary, welcome_log,
+                     arm64_branch(welcome_log, read_nickname, link=True),
+                     0xB40000A0,  # cbz x0, skip_rename
+                     0xAA0003E1,  # mov x1, x0
+                     0x2A1F03E0,  # mov w0, wzr (self)
+                     0xAA1F03E2,  # mov x2, xzr
+                     arm64_branch(welcome_log + 20, 0x1ABAF50, link=True),  # CuClient.RequestSetName
+                     arm64_branch(welcome_log + 24, 0x1AB40A4))  # skip_rename: HandleMessage epilogue
+
+    # Substitute the nickname only when drawing the local member row.
+    # Keep the relay member name available for friend and moderation actions.
+    row_text = 0x1B9670C
+    struct.pack_into('<32I', binary, row_text,
+                     0xF81D0FFE,  # str x30, [sp, #-48]!
+                     0xA90153F3,  # stp x19, x20, [sp, #16]
+                     0xAA0003F3,  # mov x19, x0 (member)
+                     0x2A0103F4,  # mov w20, w1 (badge)
+                     0xF9400A60,  # ldr x0, [x19, #0x10] (member.id)
+                     0x910083E1,  # add x1, sp, #32
+                     0xAA1F03E2,  # mov x2, xzr
+                     arm64_branch(row_text + 28, 0x2BBE7F8, link=True),  # Byte.TryParse
+                     0x36000240,  # tbz w0, #0, account_name
+                     0x394083E9,  # ldrb w9, [sp, #32] (member's relay slot)
+                     0xD000F128,  # adrp x8, CuLobbyBackend_TypeInfo slot page
+                     0xF9461908,  # ldr x8, [x8, #0xc30]
+                     0xF9400108,  # ldr x8, [x8]
+                     0xB40001A8,  # cbz x8, account_name
+                     0x37000188,  # tbnz w8, #0, account_name (unresolved metadata)
+                     0xF9405D08,  # ldr x8, [x8, #0xb8] (static fields)
+                     0xB4000148,  # cbz x8, account_name
+                     0xF9400108,  # ldr x8, [x8] (Instance)
+                     0xB4000108,  # cbz x8, account_name
+                     0xF9401108,  # ldr x8, [x8, #0x20] (_link)
+                     0xB40000C8,  # cbz x8, account_name
+                     0x39410108,  # ldrb w8, [x8, #0x40] (MySlot)
+                     0x6B09011F,  # cmp w8, w9
+                     0x54000061,  # b.ne account_name
+                     arm64_branch(row_text + 96, read_nickname, link=True),
+                     0xB5000040,  # cbnz x0, wrap
+                     0xF9400E60,  # account_name: ldr x0, [x19, #0x18] (member.name)
+                     0x2A1403E1,  # wrap: mov w1, w20
+                     0xAA1F03E2,  # mov x2, xzr
+                     0xA94153F3,  # ldp x19, x20, [sp, #16]
+                     0xF84307FE,  # ldr x30, [sp], #48
+                     arm64_branch(row_text + 124, 0x1A7D4A8))  # CuBadges.Wrap
+    struct.pack_into('<I', binary, 0x1A689F8, 0xAA1603E0)  # mov x0, x22 (member)
+    struct.pack_into('<I', binary, 0x1A68A08, arm64_branch(0x1A68A08, row_text, link=True))
 
 
 def load_wiki_chinese(path: Path) -> dict:
