@@ -1,2 +1,2 @@
-895732d6c5763577f0a88a7fa4ddb8c7a15a45def549963f80b422d29edee51a  CasualtiesUnknown-6.6.0-WikiChinese-v2.0-Multiplayer-fresh-install.apk
-dc3fb4d3d52a7836eea255a8afe7eefad85669dc08ec64296025e93397e4e435  CasualtiesUnknown-6.6.0-WikiChinese-v2.0-Multiplayer-unsigned-aligned.apk
+e338a38bab8248cc3e88e6ef9e6a838b1919902fc7ad148e422ade1435e7a12a  CasualtiesUnknown-6.6.0-WikiChinese-v2.0-Multiplayer-fresh-install.apk
+323726ddde77cfb68e6911ab48b9293909b31180951417abfb0510627a1e4bc6  CasualtiesUnknown-6.6.0-WikiChinese-v2.0-Multiplayer-unsigned-aligned.apk

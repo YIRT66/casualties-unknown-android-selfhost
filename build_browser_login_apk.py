@@ -106,20 +106,26 @@ def patch_multiplayer(binary: bytearray) -> None:
                      0x39415100,  # ldrb w0, [x8, #0x54] (HostWorldReady)
                      arm64_branch(0x1B9696C, 0x1B96988))
 
-    # Stock relay admission sends a snapshot after the optional SessionStart.
-    # Use the same ordering for direct admission and after a join request.
-    # The old LateJoin getter body is unreachable after the new early return.
+    # Admission advertises the current run. The guest requests SessionStart
+    # from the lobby button. OnSeedCaptured still starts a run for guests
+    # already in the lobby when the host starts playing.
+    struct.pack_into('<I', binary, 0x1B92B9C, arm64_branch(0x1B92B9C, 0x1B92CA8))
+    struct.pack_into('<I', binary, 0x1B9A21C, arm64_branch(0x1B9A21C, send_run_state, link=True))
+
+    # A repeated request from a player already in the world only refreshes
+    # the run status. The old LateJoin getter body is unreachable.
     join_and_refresh = late_join + 8
     send_session_start = 0x1B95EFC
-    struct.pack_into('<IIIIII', binary, join_and_refresh,
+    struct.pack_into('<IIIIIIII', binary, join_and_refresh,
                      0xA9BF7BF3,  # stp x19, x30, [sp, #-16]!
                      0xAA0003F3,  # mov x19, x0
-                     arm64_branch(join_and_refresh + 8, send_session_start, link=True),
+                     0x3941A408,  # ldrb w8, [x0, #0x69] (player.worldReady)
+                     0x35000048,  # cbnz w8, join_and_refresh + 20
+                     arm64_branch(join_and_refresh + 16, send_session_start, link=True),
                      0xAA1303E0,  # mov x0, x19
                      0xA8C17BF3,  # ldp x19, x30, [sp], #16
-                     arm64_branch(join_and_refresh + 20, send_run_state))
-    for offset in (0x1B9A21C, 0x1B947E4):
-        struct.pack_into('<I', binary, offset, arm64_branch(offset, join_and_refresh, link=True))
+                     arm64_branch(join_and_refresh + 28, send_run_state))
+    struct.pack_into('<I', binary, 0x1B947E4, arm64_branch(0x1B947E4, join_and_refresh, link=True))
 
     # The guest's Back button takes the same path as Leave Lobby. A host can
     # still close the room from the dedicated button.
@@ -140,7 +146,7 @@ def patch_multiplayer(binary: bytearray) -> None:
 
     # OnLeave invalidates the outstanding attestation. Cancel its deadlines
     # too, so a timeout from the abandoned room cannot clear the next room.
-    clear_lobby_timers = late_join + 32
+    clear_lobby_timers = late_join + 40
     leave_attest_generation = 0x1B2659C
     struct.pack_into('<IIIII', binary, clear_lobby_timers,
                      0xB9008A68,  # str w8, [x19, #0x88] (_attestGen)
@@ -155,6 +161,120 @@ def patch_multiplayer(binary: bytearray) -> None:
     # the host map and its players, then republishes the state to the room.
     world_ready_return = 0x1B983E8
     struct.pack_into('<I', binary, world_ready_return, arm64_branch(world_ready_return, 0x1B96B50))
+
+    patch_join_sync(binary, send_run_state)
+
+
+def patch_join_sync(binary: bytearray, send_run_state: int) -> None:
+    # SessionStart sets the pending flag, and HostWorldReady confirms its
+    # epoch. An explicit join waits for readiness. Guests already in the
+    # run can still generate a new layer alongside the host.
+    # Reuse the same-epoch SessionStart debug log for the two out-of-line paths.
+    duplicate_session_log = 0x1AB6304
+    handle_message_return = 0x1AB40A4
+    struct.pack_into('<I', binary, duplicate_session_log,
+                     arm64_branch(duplicate_session_log, handle_message_return))
+    consume_load = 0x1AB7150
+    consume_load_return = 0x1AB7168
+    wait_for_host = duplicate_session_log + 4
+    struct.pack_into('<6I', binary, consume_load,
+                     arm64_branch(consume_load, wait_for_host),
+                     0x3900917F,  # strb wzr, [x11, #0x24] (WantsRun)
+                     0x3903191F,  # strb wzr, [x8, #0xc6] (_loadWorldPending)
+                     arm64_branch(consume_load + 12, consume_load_return),
+                     0x2A1F03F4,  # mov w20, wzr (still waiting)
+                     arm64_branch(consume_load + 20, consume_load_return))
+    struct.pack_into('<15I', binary, wait_for_host,
+                     0xF000F7C9,  # adrp x9, CuSession_TypeInfo slot page
+                     0xF947E529,  # ldr x9, [x9, #0xfc8]
+                     0xF9400129,  # ldr x9, [x9]
+                     0xF9405D29,  # ldr x9, [x9, #0xb8]
+                     0x39411129,  # ldrb w9, [x9, #0x44] (HostReady)
+                     0xF000F7EB,  # adrp x11, CuLobbySession_TypeInfo slot page
+                     0xF944456B,  # ldr x11, [x11, #0x888]
+                     0xF940016B,  # ldr x11, [x11]
+                     0xB400718B,  # cbz x11, consume_load + 8 (no lobby class)
+                     0xF9405D6B,  # ldr x11, [x11, #0xb8]
+                     0xB400714B,  # cbz x11, consume_load + 8 (no lobby fields)
+                     0x3940916A,  # ldrb w10, [x11, #0x24] (WantsRun)
+                     0x0A290149,  # bic w9, w10, w9 (WantsRun && !HostReady)
+                     0x35007129,  # cbnz w9, consume_load + 16
+                     arm64_branch(wait_for_host + 56, consume_load + 4))
+
+    # Use the existing 2-second ping to recover a missing join-button state
+    # for connected lobby guests and retry an explicit request before receipt.
+    send_pong = 0x1B930D8
+    refresh_after_pong = wait_for_host + 60
+    struct.pack_into('<I', binary, send_pong, arm64_branch(send_pong, refresh_after_pong))
+    struct.pack_into('<6I', binary, refresh_after_pong,
+                     arm64_branch(refresh_after_pong, 0x1B8FAE4, link=True),  # CuPlayer.Send
+                     0x3941A668,  # ldrb w8, [x19, #0x69] (player.worldReady)
+                     0x35000068,  # cbnz w8, refresh_after_pong + 20
+                     0xAA1303E0,  # mov x0, x19
+                     arm64_branch(refresh_after_pong + 16, send_run_state, link=True),
+                     arm64_branch(refresh_after_pong + 20, send_pong + 4))
+
+    # Replace RequestRunJoin's send/queue debug logs, retaining its epilogue.
+    send_ping = 0x1AB8C0C
+    send_join_request = 0x1AB81A4
+    retry_after_ping = 0x1AB82DC
+    struct.pack_into('<I', binary, 0x1AB8288, 0x540004C1)  # b.ne RequestRunJoin epilogue
+    struct.pack_into('<I', binary, 0x1AB82D8, arm64_branch(0x1AB82D8, 0x1AB8320))
+    struct.pack_into('<I', binary, send_ping, arm64_branch(send_ping, retry_after_ping))
+    struct.pack_into('<17I', binary, retry_after_ping,
+                     arm64_branch(retry_after_ping, 0x1AB32F8, link=True),  # CuClient.Send
+                     0xB000F7E8,  # adrp x8, CuLobbySession_TypeInfo slot page
+                     0xF9444508,  # ldr x8, [x8, #0x888]
+                     0xF9400108,  # ldr x8, [x8]
+                     0xB4000168,  # cbz x8, retry_after_ping + 60
+                     0xF9405D08,  # ldr x8, [x8, #0xb8]
+                     0xB4000128,  # cbz x8, retry_after_ping + 60
+                     0x39409108,  # ldrb w8, [x8, #0x24] (WantsRun)
+                     0x340000E8,  # cbz w8, retry_after_ping + 60
+                     0xF9400288,  # ldr x8, [x20] (CuClient class)
+                     0xF9405D08,  # ldr x8, [x8, #0xb8]
+                     0x39431908,  # ldrb w8, [x8, #0xc6] (_loadWorldPending)
+                     0x35000068,  # cbnz w8, retry_after_ping + 60
+                     0xAA1F03E0,  # mov x0, xzr
+                     arm64_branch(retry_after_ping + 56, send_join_request, link=True),
+                     0xF9400280,  # ldr x0, [x20]
+                     arm64_branch(retry_after_ping + 64, send_ping + 8))
+
+    # An empty snapshot also replaces the previous run's settings. The
+    # existing ApplyRunSettings handles the fallback to lobby settings.
+    struct.pack_into('<I', binary, 0x1AB4E50, arm64_branch(0x1AB4E50, 0x1AB4E6C))
+
+    # Commit the player's session epoch and send floating items only after
+    # the map snapshot was queued. Reuse the trailing SessionStart debug log.
+    nop = 0xD503201F
+    struct.pack_into('<3I', binary, 0x1B963C0, nop, nop, nop)
+    session_sent = 0x1B9668C
+    struct.pack_into('<9I', binary, session_sent,
+                     0x34000880,  # cbz w0, SendSessionStart epilogue
+                     0xF9400348,  # ldr x8, [x26] (CuSession class)
+                     0xF9405D08,  # ldr x8, [x8, #0xb8]
+                     0xB9403D08,  # ldr w8, [x8, #0x3c] (HostEpoch)
+                     0xB9007A68,  # str w8, [x19, #0x78] (player.sessionEpoch)
+                     0xAA1303E0,  # mov x0, x19
+                     0xAA1F03E1,  # mov x1, xzr
+                     arm64_branch(session_sent + 28, 0x1B039C8, link=True),  # CuItemFloating.SendTo
+                     arm64_branch(session_sent + 32, 0x1B9679C))
+
+    # StreamChunks used to remember a chunk even if it could not be read or
+    # its send failed. Leave it eligible for the next streaming pass.
+    chunk_send = 0x1B97934
+    failed_read = 0x1B97978
+    struct.pack_into('<I', binary, chunk_send, arm64_branch(chunk_send, failed_read + 4))
+    struct.pack_into('<9I', binary, failed_read,
+                     arm64_branch(failed_read, failed_read + 24),
+                     arm64_branch(failed_read + 4, 0x1B8FAE4, link=True),  # CuPlayer.Send
+                     0x34000080,  # cbz w0, failed_read + 24
+                     0xF94042A0,  # ldr x0, [x21, #0x80] (player.sentChunks)
+                     0xB40003E0,  # cbz x0, StreamChunks null guard
+                     arm64_branch(failed_read + 20, chunk_send + 12),
+                     0xD000F0D9,  # adrp x25, WorldGeneration_TypeInfo slot page
+                     0xF947DF39,  # ldr x25, [x25, #0xfb8]
+                     arm64_branch(failed_read + 32, 0x1B9799C))
 
 
 def load_wiki_chinese(path: Path) -> dict:
