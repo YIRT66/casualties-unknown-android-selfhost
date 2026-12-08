@@ -6,6 +6,10 @@
 
 [原网页联机版](https://github.com/YIRT66/casualties-unknown-android-selfhost/releases/tag/v6.6.0-web-login) 提供重新打包所需的 `CasualtiesUnknown-6.6.0-SelfHost-Account-Relay.apk` 和校验文件 `SHA256SUMS.txt`。
 
+## 设置游戏昵称
+
+使用包含本次修复的 APK 登录后，在游戏弹出的「游戏昵称」窗口中自行填写 3–20 个英文字母（大小写均可）。网页登录用于验证账号，游戏昵称单独保存在本机。已有登录会话的玩家升级后首次启动也会看到这个窗口。Android 8.0 及以上可长按游戏图标，选择「游戏昵称」修改，保存后游戏会重新启动。
+
 ## 验证「加入游戏」按钮
 
 房主和成员使用本次更新的 APK。房间内的「房主设置」会显示「允许中途加入（始终开启）」。成员可以滚动查看设置，房主可以编辑其他开房规则。

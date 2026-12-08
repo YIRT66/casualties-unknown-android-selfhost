@@ -11,6 +11,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
+import android.text.InputFilter;
 import android.text.InputType;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebSettings;
@@ -37,6 +38,8 @@ import java.security.SecureRandom;
 import javax.net.ssl.HttpsURLConnection;
 
 public final class PartnerBrowserActivity extends Activity {
+    static final String EDIT_PLAYER_NAME = "cu_edit_player_name";
+    private static final String PLAYER_NAME = "cu_local_player_name";
     static final String EDIT_ORIGIN = "cu_edit_game_origin";
     private static final String PARTNER_HOST = "192.238.143.158";
     private static final int PARTNER_PORT = 20807;
@@ -70,6 +73,10 @@ public final class PartnerBrowserActivity extends Activity {
             return;
         }
         origin = gameOrigin(this);
+        if (getIntent().getBooleanExtra(EDIT_PLAYER_NAME, false)) {
+            showPlayerNameDialog(null, null);
+            return;
+        }
         boolean editableOrigin = hasEditableGameOrigin(this);
         if (editableOrigin && (origin == null || getIntent().getBooleanExtra(EDIT_ORIGIN, false))) {
             showGameOriginDialog();
@@ -368,6 +375,72 @@ public final class PartnerBrowserActivity extends Activity {
                 && WEBSITE_HOST.equals(parsed.getHost()) && RETURN_PATH.equals(parsed.getPath());
     }
 
+    static String playerName(Context context) {
+        return gamePrefs(context).getString(PLAYER_NAME, "");
+    }
+
+    private static SharedPreferences gamePrefs(Context context) {
+        return context.getSharedPreferences(context.getPackageName() + ".v2.playerprefs", MODE_PRIVATE);
+    }
+
+    private void showPlayerNameDialog(String account, String token) {
+        EditText input = new EditText(this);
+        input.setSingleLine();
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setFilters(new InputFilter[] {new InputFilter.LengthFilter(20)});
+        input.setText(playerName(this));
+        input.setSelectAllOnFocus(true);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("游戏昵称")
+                .setMessage("请输入 3–20 个英文字母（A–Z 或 a–z）。保存后会重新启动游戏。")
+                .setView(input)
+                .setNegativeButton("取消", (window, button) -> cancelPlayerName(token))
+                .setPositiveButton("保存", null)
+                .create();
+        dialog.setOnCancelListener(window -> cancelPlayerName(token));
+        dialog.setOnShowListener(window -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String name = input.getText().toString();
+            if (!name.matches("[A-Za-z]{3,20}")) {
+                input.setError("只允许 3–20 个英文字母");
+                return;
+            }
+            if (!savePlayerSession(name, account, token)) {
+                input.setError("保存失败，请重试");
+                return;
+            }
+            dialog.dismiss();
+            restartGame();
+        }));
+        dialog.show();
+    }
+
+    private void cancelPlayerName(String token) {
+        if (token == null) closeLogin();
+        else loginFailed("需要设置游戏昵称才能完成登录");
+    }
+
+    private boolean savePlayerSession(String name, String account, String token) {
+        SharedPreferences.Editor prefs = gamePrefs(this).edit()
+                .putString(PLAYER_NAME, name)
+                .putString("cu_auth_username", name);
+        if (token != null) {
+            prefs.putString("cu_auth_token", token)
+                    .putString("cu_auth_userid", account)
+                    .putString("cu_browser_login_origin", origin)
+                    .putString("cu_accounts_url", origin)
+                    .putString("cu_relay_http_url", origin);
+        }
+        return prefs.commit();
+    }
+
+    private void restartGame() {
+        Intent restart = new Intent().setClassName(this, "com.casualtiesport.render.CuRestartActivity");
+        restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        restart.putExtra("cu_main_pid", android.os.Process.myPid());
+        startActivity(restart);
+        closeLogin();
+    }
+
     private void redeem() {
         if (redeeming || closing) return;
         if (requestId == null || verifier == null) {
@@ -384,31 +457,20 @@ public final class PartnerBrowserActivity extends Activity {
                         new JSONObject().put("requestId", id).put("verifier", secret));
                 JSONObject record = session.getJSONObject("record");
                 String account = record.getString("id");
-                String username = record.getString("username");
                 String token = session.getString("token");
-                if (!account.matches("[a-z0-9]{15}") || !username.matches("[A-Za-z0-9_]{3,20}")
+                if (!account.matches("[a-z0-9]{15}")
                         || !token.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))
                     throw new JSONException("invalid game session");
                 ui.post(() -> {
                     if (closing) return;
-                    boolean saved = getSharedPreferences(getPackageName() + ".v2.playerprefs", MODE_PRIVATE).edit()
-                            .putString("cu_auth_token", token)
-                            .putString("cu_auth_userid", account)
-                            .putString("cu_auth_username", username)
-                            .putString("cu_browser_login_origin", origin)
-                            .putString("cu_accounts_url", origin)
-                            .putString("cu_relay_http_url", origin)
-                            .commit();
-                    if (!saved) {
+                    String name = playerName(this);
+                    if (!name.matches("[A-Za-z]{3,20}")) {
+                        showPlayerNameDialog(account, token);
+                    } else if (savePlayerSession(name, account, token)) {
+                        restartGame();
+                    } else {
                         loginFailed("无法保存游戏会话");
-                        return;
                     }
-                    Intent restart = new Intent().setClassName(this,
-                            "com.casualtiesport.render.CuRestartActivity");
-                    restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    restart.putExtra("cu_main_pid", android.os.Process.myPid());
-                    startActivity(restart);
-                    closeLogin();
                 });
             } catch (HttpFailure error) {
                 ui.post(() -> loginFailed("游戏主服返回 HTTP " + error.status));

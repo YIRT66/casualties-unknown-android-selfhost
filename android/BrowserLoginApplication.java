@@ -16,6 +16,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
 import java.util.Collections;
 
 public final class BrowserLoginApplication extends Application implements Application.ActivityLifecycleCallbacks {
@@ -36,7 +37,7 @@ public final class BrowserLoginApplication extends Application implements Applic
             }
             edit.putString("cu_accounts_url", origin).putString("cu_relay_http_url", origin).commit();
         }
-        if (Build.VERSION.SDK_INT >= 24 && PartnerBrowserActivity.hasEditableGameOrigin(this)) {
+        if (Build.VERSION.SDK_INT >= 24 && (origin != null || PartnerBrowserActivity.hasEditableGameOrigin(this))) {
             registerActivityLifecycleCallbacks(this);
         }
     }
@@ -109,22 +110,38 @@ public final class BrowserLoginApplication extends Application implements Applic
         Intent settings = new Intent(activity, PartnerBrowserActivity.class)
                 .setAction(Intent.ACTION_VIEW)
                 .putExtra(PartnerBrowserActivity.EDIT_ORIGIN, true);
+        Intent playerName = new Intent(activity, PartnerBrowserActivity.class)
+                .setAction(Intent.ACTION_VIEW)
+                .putExtra(PartnerBrowserActivity.EDIT_PLAYER_NAME, true);
+        boolean editableOrigin = PartnerBrowserActivity.hasEditableGameOrigin(activity);
         if (Build.VERSION.SDK_INT >= 25) {
             ShortcutManager manager = getSystemService(ShortcutManager.class);
             if (manager != null) {
-                ShortcutInfo shortcut = new ShortcutInfo.Builder(this, "cu-game-server")
+                ShortcutInfo serverShortcut = new ShortcutInfo.Builder(this, "cu-game-server")
                         .setShortLabel("主服设置")
                         .setLongLabel("设置游戏主服地址")
                         .setIntent(settings)
                         .build();
+                ShortcutInfo nameShortcut = new ShortcutInfo.Builder(this, "cu-player-name")
+                        .setShortLabel("游戏昵称")
+                        .setIntent(playerName)
+                        .build();
                 try {
-                    manager.addDynamicShortcuts(Collections.singletonList(shortcut));
+                    manager.addDynamicShortcuts(editableOrigin
+                            ? Arrays.asList(serverShortcut, nameShortcut)
+                            : Collections.singletonList(nameShortcut));
                 } catch (IllegalArgumentException | IllegalStateException error) {
-                    android.util.Log.w("CuWebLogin", "此启动器暂时无法添加主服设置快捷方式", error);
+                    Log.w("CuWebLogin", "此启动器暂时无法添加游戏快捷方式", error);
                 }
             }
         }
-        if (PartnerBrowserActivity.gameOrigin(activity) == null) activity.startActivity(settings);
+        if (editableOrigin && PartnerBrowserActivity.gameOrigin(activity) == null) {
+            activity.startActivity(settings);
+        } else if (PartnerBrowserActivity.playerName(this).isEmpty()
+                && !getSharedPreferences(getPackageName() + ".v2.playerprefs", MODE_PRIVATE)
+                        .getString("cu_auth_token", "").isEmpty()) {
+            activity.startActivity(playerName);
+        }
     }
 
     @Override public void onActivityCreated(Activity activity, Bundle state) {}

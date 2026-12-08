@@ -220,6 +220,9 @@ def patch_join_sync(binary: bytearray, send_run_state: int) -> None:
     retry_after_ping = 0x1AB82DC
     struct.pack_into('<I', binary, 0x1AB8288, 0x540004C1)  # b.ne RequestRunJoin epilogue
     struct.pack_into('<I', binary, 0x1AB82D8, arm64_branch(0x1AB82D8, 0x1AB8320))
+    # Both request paths bypass the log argument setup. Return after restoring
+    # the frame, instead of passing the stale x0 to the debug logger.
+    struct.pack_into('<I', binary, 0x1AB832C, 0xD65F03C0)  # ret
     struct.pack_into('<I', binary, send_ping, arm64_branch(send_ping, retry_after_ping))
     struct.pack_into('<17I', binary, retry_after_ping,
                      arm64_branch(retry_after_ping, 0x1AB32F8, link=True),  # CuClient.Send
