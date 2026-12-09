@@ -304,7 +304,7 @@ public final class PartnerBrowserActivity extends Activity {
 
     private void showServerCredits() {
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setMessage("本游戏由朱翎开发\n由我免费提供服务器\n感谢大家支持")
+                .setMessage("本改版由朱翎开发\n免费公益提供服务器\n后续版本支持请加 QQ 群获取\n群号 1137267117\n感谢大家的支持")
                 .setCancelable(false)
                 .setPositiveButton("确认", null)
                 .create();
