@@ -29,14 +29,16 @@ public final class BrowserLoginApplication extends Application implements Applic
         SharedPreferences prefs = getSharedPreferences(getPackageName() + ".v2.playerprefs", MODE_PRIVATE);
         installBundledLanguages(prefs);
         String origin = PartnerBrowserActivity.gameOrigin(this);
-        if (origin != null || PartnerBrowserActivity.hasEditableGameOrigin(this)) {
+        boolean editableOrigin = PartnerBrowserActivity.hasEditableGameOrigin(this);
+        if (origin != null || editableOrigin) {
             SharedPreferences.Editor edit = prefs.edit();
             if (origin == null || !origin.equals(prefs.getString("cu_browser_login_origin", ""))) {
                 edit.remove("cu_auth_token").remove("cu_auth_userid").remove("cu_auth_username");
             }
+            if (!editableOrigin) PartnerBrowserActivity.applyBundledRelay(this, edit);
             edit.putString("cu_accounts_url", origin).putString("cu_relay_http_url", origin).commit();
         }
-        if (Build.VERSION.SDK_INT >= 24 && PartnerBrowserActivity.hasEditableGameOrigin(this)) {
+        if (Build.VERSION.SDK_INT >= 24 && (origin != null || editableOrigin)) {
             registerActivityLifecycleCallbacks(this);
         }
     }
@@ -106,9 +108,9 @@ public final class BrowserLoginApplication extends Application implements Applic
         if (!UNITY_ACTIVITY.equals(activity.getClass().getName())) return;
         if (offeredSetup) return;
         offeredSetup = true;
-        Intent settings = new Intent(activity, PartnerBrowserActivity.class)
-                .setAction(Intent.ACTION_VIEW)
-                .putExtra(PartnerBrowserActivity.EDIT_ORIGIN, true);
+        boolean editableOrigin = PartnerBrowserActivity.hasEditableGameOrigin(activity);
+        Intent login = new Intent(activity, PartnerBrowserActivity.class).setAction(Intent.ACTION_VIEW);
+        Intent settings = new Intent(login).putExtra(PartnerBrowserActivity.EDIT_ORIGIN, true);
         if (Build.VERSION.SDK_INT >= 25) {
             ShortcutManager manager = getSystemService(ShortcutManager.class);
             if (manager != null) {
@@ -120,13 +122,22 @@ public final class BrowserLoginApplication extends Application implements Applic
                 try {
                     manager.removeDynamicShortcuts(Collections.singletonList("cu-player-name"));
                     manager.disableShortcuts(Collections.singletonList("cu-player-name"));
-                    manager.addDynamicShortcuts(Collections.singletonList(shortcut));
+                    if (editableOrigin) {
+                        manager.addDynamicShortcuts(Collections.singletonList(shortcut));
+                    } else {
+                        manager.removeDynamicShortcuts(Collections.singletonList("cu-game-server"));
+                        manager.disableShortcuts(Collections.singletonList("cu-game-server"));
+                    }
                 } catch (IllegalArgumentException | IllegalStateException error) {
                     android.util.Log.w("CuWebLogin", "此启动器暂时无法添加主服设置快捷方式", error);
                 }
             }
         }
-        if (PartnerBrowserActivity.gameOrigin(activity) == null) activity.startActivity(settings);
+        if (editableOrigin && PartnerBrowserActivity.gameOrigin(activity) == null) {
+            activity.startActivity(settings);
+        } else if (PartnerBrowserActivity.shouldShowServerCredits(activity, editableOrigin)) {
+            activity.startActivity(login);
+        }
     }
 
     @Override public void onActivityCreated(Activity activity, Bundle state) {}

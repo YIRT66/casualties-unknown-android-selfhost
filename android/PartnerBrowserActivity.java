@@ -45,6 +45,7 @@ public final class PartnerBrowserActivity extends Activity {
     private static final String ASK_FOR_ORIGIN = "configure";
     private static final String SETTINGS = "cu-game-login-settings";
     private static final String SERVER_CREDITS_PENDING = "server_credits_pending";
+    private static final String SERVER_CREDITS_CONFIRMED = "server_credits_confirmed";
     private static final String RELAY_HOST_KEY = "cu_relay_host";
     private static final String RELAY_PORT_KEY = "cu_relay_port";
     private static final String DEFAULT_RELAY_HOST = "103.39.66.4";
@@ -68,8 +69,7 @@ public final class PartnerBrowserActivity extends Activity {
         }
         origin = gameOrigin(this);
         boolean editableOrigin = hasEditableGameOrigin(this);
-        if (editableOrigin && origin != null
-                && getSharedPreferences(SETTINGS, MODE_PRIVATE).getBoolean(SERVER_CREDITS_PENDING, false)) {
+        if (origin != null && shouldShowServerCredits(this, editableOrigin)) {
             getIntent().removeExtra(EDIT_ORIGIN);
             showServerCredits();
             return;
@@ -178,8 +178,8 @@ public final class PartnerBrowserActivity extends Activity {
         else startGameLogin();
     }
 
-    private static String gameOriginSetting(Context context) {
-        try (InputStream input = context.getAssets().open("cu-game-api.txt")) {
+    private static String readSettingAsset(Context context, String name) {
+        try (InputStream input = context.getAssets().open(name)) {
             return readText(input, 512).trim();
         } catch (IOException ignored) {
             return null;
@@ -187,15 +187,29 @@ public final class PartnerBrowserActivity extends Activity {
     }
 
     static boolean hasEditableGameOrigin(Context context) {
-        return ASK_FOR_ORIGIN.equals(gameOriginSetting(context));
+        return ASK_FOR_ORIGIN.equals(readSettingAsset(context, "cu-game-api.txt"));
     }
 
     static String gameOrigin(Context context) {
-        String configured = gameOriginSetting(context);
+        String configured = readSettingAsset(context, "cu-game-api.txt");
         if (ASK_FOR_ORIGIN.equals(configured)) {
             configured = context.getSharedPreferences(SETTINGS, MODE_PRIVATE).getString("game_origin", "");
         }
         return normalizedHttpsOrigin(configured);
+    }
+
+    static boolean shouldShowServerCredits(Context context, boolean editableOrigin) {
+        SharedPreferences settings = context.getSharedPreferences(SETTINGS, MODE_PRIVATE);
+        return editableOrigin ? settings.getBoolean(SERVER_CREDITS_PENDING, false)
+                : !settings.getBoolean(SERVER_CREDITS_CONFIRMED, false);
+    }
+
+    static void applyBundledRelay(Context context, SharedPreferences.Editor prefs) {
+        String address = readSettingAsset(context, "cu-game-relay.txt");
+        if (address != null) {
+            URI relay = relayAddress(address);
+            if (relay != null) saveRelay(prefs, relay);
+        }
     }
 
     static String normalizedHttpsOrigin(String value) {
@@ -224,6 +238,12 @@ public final class PartnerBrowserActivity extends Activity {
         } catch (URISyntaxException error) {
             return null;
         }
+    }
+
+    private static void saveRelay(SharedPreferences.Editor prefs, URI relay) {
+        String host = relay.getHost();
+        if (host.startsWith("[")) host = host.substring(1, host.length() - 1);
+        prefs.putString(RELAY_HOST_KEY, host).putInt(RELAY_PORT_KEY, relay.getPort());
     }
 
     private void showGameOriginDialog() {
@@ -276,9 +296,7 @@ public final class PartnerBrowserActivity extends Activity {
             if (relay == null) {
                 prefs.remove(RELAY_HOST_KEY).remove(RELAY_PORT_KEY);
             } else {
-                String host = relay.getHost();
-                if (host.startsWith("[")) host = host.substring(1, host.length() - 1);
-                prefs.putString(RELAY_HOST_KEY, host).putInt(RELAY_PORT_KEY, relay.getPort());
+                saveRelay(prefs, relay);
             }
             if (!address.equals(origin)) {
                 prefs.remove("cu_auth_token").remove("cu_auth_userid").remove("cu_auth_username")
@@ -309,7 +327,8 @@ public final class PartnerBrowserActivity extends Activity {
                 .setPositiveButton("确认", null)
                 .create();
         dialog.setOnShowListener(window -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            boolean saved = getSharedPreferences(SETTINGS, MODE_PRIVATE).edit().remove(SERVER_CREDITS_PENDING).commit();
+            boolean saved = getSharedPreferences(SETTINGS, MODE_PRIVATE).edit()
+                    .remove(SERVER_CREDITS_PENDING).putBoolean(SERVER_CREDITS_CONFIRMED, true).commit();
             if (!saved) {
                 Toast.makeText(this, "保存失败，请重试", Toast.LENGTH_SHORT).show();
                 return;

@@ -563,12 +563,25 @@ def main() -> None:
     game_api_flags = parser.add_mutually_exclusive_group()
     game_api_flags.add_argument('--game-api', help='启用完整网页登录的游戏 HTTPS 账号地址，目前生成 ARM64 版本')
     game_api_flags.add_argument('--runtime-game-api', action='store_true', help='由玩家在游戏内填写 HTTPS 主服地址')
+    parser.add_argument('--udp-relay', metavar='HOST:PORT', help='为 --game-api 内置 UDP 中继，默认 103.39.66.4:36028')
     args = parser.parse_args()
     if args.apk.resolve() == args.output.resolve():
         parser.error('请为输出 APK 选择新路径。')
     if args.output.exists():
         parser.error('输出文件已存在，请选择新路径。')
-    game_api = args.game_api.rstrip('/') if args.game_api else ('https://game-api.invalid' if args.runtime_game_api else '')
+    game_api = args.game_api.strip().rstrip('/') if args.game_api else ('https://game-api.invalid' if args.runtime_game_api else '')
+    if args.udp_relay is not None and not args.game_api:
+        parser.error('--udp-relay 需要同时指定 --game-api。')
+    bundled_relay = ''
+    if args.game_api:
+        bundled_relay = (args.udp_relay or '103.39.66.4:36028').strip()
+        try:
+            relay = urlsplit('udp://' + bundled_relay)
+            if (not relay.hostname or not relay.port or not bundled_relay.isascii()
+                    or relay.username is not None or relay.path or relay.query or relay.fragment):
+                raise ValueError
+        except ValueError:
+            parser.error('UDP 中继地址必须是主机和端口，例如 relay.example.com:36028。')
     wiki_chinese = None
     if args.wiki_chinese_json and not game_api:
         parser.error('--wiki-chinese-json 需要同时指定 --game-api 或 --runtime-game-api。')
@@ -583,9 +596,12 @@ def main() -> None:
         except ImportError:
             parser.error('内置语言包需要 UnityPy 1.25.4，请运行 python -m pip install UnityPy==1.25.4。')
     if game_api:
-        parsed = urlsplit(game_api)
-        if (parsed.scheme != 'https' or not parsed.hostname or not game_api.isascii() or
-                parsed.username is not None or parsed.path or parsed.query or parsed.fragment):
+        try:
+            parsed = urlsplit(game_api)
+            if (parsed.scheme != 'https' or not parsed.hostname or not game_api.isascii() or parsed.port == 0 or
+                    parsed.username is not None or parsed.path or parsed.query or parsed.fragment):
+                raise ValueError
+        except ValueError:
             parser.error('游戏地址必须是只有主机和可选端口的 HTTPS 地址。')
     d8 = (args.build_tools / 'lib' / 'd8.jar').resolve()
     for file in (args.apk, args.apktool, args.android_jar, d8):
@@ -602,6 +618,8 @@ def main() -> None:
                         bool(game_api))
         if game_api:
             set_game_login(decoded, game_api, args.runtime_game_api, wiki_chinese is not None)
+        if bundled_relay:
+            (decoded / 'assets' / 'cu-game-relay.txt').write_text(bundled_relay + '\n', encoding='ascii')
         if language_source is not None:
             bundle_languages(decoded, language_source, wiki_chinese)
         xml = decoded / 'res' / 'xml'
