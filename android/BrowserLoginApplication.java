@@ -118,6 +118,8 @@ public final class BrowserLoginApplication extends Application implements Applic
                         .setIntent(settings)
                         .build();
                 try {
+                    manager.removeDynamicShortcuts(Collections.singletonList("cu-player-name"));
+                    manager.disableShortcuts(Collections.singletonList("cu-player-name"));
                     manager.addDynamicShortcuts(Collections.singletonList(shortcut));
                 } catch (IllegalArgumentException | IllegalStateException error) {
                     android.util.Log.w("CuWebLogin", "此启动器暂时无法添加主服设置快捷方式", error);
