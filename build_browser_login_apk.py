@@ -51,6 +51,7 @@ def update_manifest(manifest: Path, preview_package: str | None, game_login: boo
     if preview_package:
         root.set('package', preview_package)
         app.set(prefix + 'label', '未知伤亡 · 网页联机' if game_login else '未知伤亡 · 网页登录预览')
+    root.set(prefix + 'installLocation', 'internalOnly')
     app.set(prefix + 'name', JAVA_PACKAGE + '.BrowserLoginApplication')
     app.set(prefix + 'networkSecurityConfig', '@xml/cu_partner_network')
     activity = ET.SubElement(app, 'activity', {
