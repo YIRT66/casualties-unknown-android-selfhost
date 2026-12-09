@@ -11,7 +11,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
-import android.text.InputFilter;
 import android.text.InputType;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebSettings;
@@ -38,13 +37,7 @@ import java.security.SecureRandom;
 import javax.net.ssl.HttpsURLConnection;
 
 public final class PartnerBrowserActivity extends Activity {
-    static final String EDIT_PLAYER_NAME = "cu_edit_player_name";
-    private static final String PLAYER_NAME = "cu_local_player_name";
     static final String EDIT_ORIGIN = "cu_edit_game_origin";
-    private static final String PARTNER_HOST = "192.238.143.158";
-    private static final int PARTNER_PORT = 20807;
-    private static final String PARTNER_HOME = "https://" + PARTNER_HOST + ":" + PARTNER_PORT + "/";
-    private static final String ENTRY = PARTNER_HOME + "reception/partner/universal.html";
     private static final String WEBSITE_HOST = "universal-api-production-fde6f480.up.railway.app";
     private static final String SITE = "https://" + WEBSITE_HOST;
     private static final String RETURN_PATH = "/api/v1/auth/game/return";
@@ -63,7 +56,6 @@ public final class PartnerBrowserActivity extends Activity {
     private boolean closing;
     private boolean starting;
     private boolean redeeming;
-    private boolean clickedPartner;
 
     @Override
     public void onCreate(Bundle state) {
@@ -73,10 +65,6 @@ public final class PartnerBrowserActivity extends Activity {
             return;
         }
         origin = gameOrigin(this);
-        if (getIntent().getBooleanExtra(EDIT_PLAYER_NAME, false)) {
-            showPlayerNameDialog(null, null, null);
-            return;
-        }
         boolean editableOrigin = hasEditableGameOrigin(this);
         if (editableOrigin && (origin == null || getIntent().getBooleanExtra(EDIT_ORIGIN, false))) {
             showGameOriginDialog();
@@ -89,30 +77,24 @@ public final class PartnerBrowserActivity extends Activity {
         back.setText("返回游戏");
         back.setOnClickListener(view -> closeLogin());
         toolbar.addView(back, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        Button home = new Button(this);
-        home.setText("社区登录");
-        home.setOnClickListener(view -> {
+        Button login = new Button(this);
+        login.setText("重新登录");
+        login.setOnClickListener(view -> {
             if (starting || redeeming) return;
-            if (origin != null && requestId == null) startGameLogin();
-            else web.loadUrl(PARTNER_HOME + "reception/account/Login.html");
+            if (origin == null) web.loadUrl(SITE + "/login");
+            else startGameLogin();
         });
-        toolbar.addView(home, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        Button continueButton = new Button(this);
-        continueButton.setText("进入 Universal API");
-        continueButton.setOnClickListener(view -> {
-            if (starting || redeeming) return;
-            if (origin != null && requestId == null) startGameLogin();
-            else web.loadUrl(ENTRY);
-        });
-        toolbar.addView(continueButton, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2));
+        toolbar.addView(login, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         if (editableOrigin) {
             Button server = new Button(this);
             server.setText("主服");
-            server.setOnClickListener(view -> showGameOriginDialog());
+            server.setOnClickListener(view -> {
+                if (!starting && !redeeming) showGameOriginDialog();
+            });
             toolbar.addView(server, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         }
         status = new TextView(this);
-        status.setText("合作方网页登录");
+        status.setText("Universal API 登录");
         layout.addView(toolbar);
         layout.addView(status);
         web = new WebView(this);
@@ -160,17 +142,7 @@ public final class PartnerBrowserActivity extends Activity {
                     return;
                 }
                 if (!starting && !redeeming) {
-                    status.setText(PARTNER_HOST.equals(Uri.parse(url).getHost()) ? "合作方网页登录" : "Universal API");
-                }
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                if (requestId == null || closing || !isTrustedPage(url)) return;
-                if (ENTRY.equals(url) && !clickedPartner) {
-                    clickedPartner = true;
-                    view.evaluateJavascript("(function(){var b=document.getElementById('go');"
-                            + "if(b){b.click();}})()", null);
+                    status.setText("Universal API 登录");
                 }
             }
 
@@ -194,11 +166,8 @@ public final class PartnerBrowserActivity extends Activity {
                 }
             }
         });
-        if (origin == null) web.loadUrl(PARTNER_HOME);
-        else {
-            startGameLogin();
-            ui.postDelayed(this::watchCommunityLogin, 900);
-        }
+        if (origin == null) web.loadUrl(SITE + "/login");
+        else startGameLogin();
     }
 
     private static String gameOriginSetting(Context context) {
@@ -326,7 +295,6 @@ public final class PartnerBrowserActivity extends Activity {
         starting = true;
         requestId = null;
         verifier = null;
-        clickedPartner = false;
         web.stopLoading();
         status.setText("正在建立游戏登录请求…");
         new Thread(() -> {
@@ -349,24 +317,10 @@ public final class PartnerBrowserActivity extends Activity {
                 ui.post(() -> {
                     if (closing) return;
                     starting = false;
-                    status.setText("游戏登录接口暂不可用，点「进入 Universal API」重试");
+                    status.setText("游戏登录接口暂不可用，点「重新登录」重试");
                 });
             }
         }, "CuWebLogin-start").start();
-    }
-
-    private void watchCommunityLogin() {
-        if (closing) return;
-        String url = web.getUrl();
-        if (!redeeming && requestId != null && url != null && isTrustedPage(url) && PARTNER_HOST.equals(Uri.parse(url).getHost())
-                && !ENTRY.equals(url) && !clickedPartner) {
-            web.evaluateJavascript("(function(){try{var a=JSON.parse(localStorage.getItem('auth_user')||'null');"
-                    + "return Boolean(a&&a.uid)}catch(e){return false}})()", value -> {
-                if (!closing && !starting && !redeeming && requestId != null &&
-                        "true".equals(value) && url.equals(web.getUrl())) web.loadUrl(ENTRY);
-            });
-        }
-        ui.postDelayed(this::watchCommunityLogin, 900);
     }
 
     private boolean isGameReturn(String url) {
@@ -375,75 +329,10 @@ public final class PartnerBrowserActivity extends Activity {
                 && WEBSITE_HOST.equals(parsed.getHost()) && RETURN_PATH.equals(parsed.getPath());
     }
 
-    static String playerName(Context context) {
-        return gamePrefs(context).getString(PLAYER_NAME, "");
-    }
-
-    private static SharedPreferences gamePrefs(Context context) {
-        return context.getSharedPreferences(context.getPackageName() + ".v2.playerprefs", MODE_PRIVATE);
-    }
-
-    private void showPlayerNameDialog(String account, String accountName, String token) {
-        EditText input = new EditText(this);
-        input.setSingleLine();
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        input.setFilters(new InputFilter[] {new InputFilter.LengthFilter(20)});
-        input.setText(playerName(this));
-        input.setSelectAllOnFocus(true);
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("游戏昵称")
-                .setMessage("请输入 3–20 个英文字母（A–Z 或 a–z）。保存后会重新启动游戏。")
-                .setView(input)
-                .setNegativeButton("取消", (window, button) -> cancelPlayerName(token))
-                .setPositiveButton("保存", null)
-                .create();
-        dialog.setOnCancelListener(window -> cancelPlayerName(token));
-        dialog.setOnShowListener(window -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            String name = input.getText().toString();
-            if (!name.matches("[A-Za-z]{3,20}")) {
-                input.setError("只允许 3–20 个英文字母");
-                return;
-            }
-            if (!savePlayerSession(name, account, accountName, token)) {
-                input.setError("保存失败，请重试");
-                return;
-            }
-            dialog.dismiss();
-            restartGame();
-        }));
-        dialog.show();
-    }
-
-    private void cancelPlayerName(String token) {
-        if (token == null) closeLogin();
-        else loginFailed("需要设置游戏昵称才能完成登录");
-    }
-
-    private boolean savePlayerSession(String name, String account, String accountName, String token) {
-        SharedPreferences.Editor prefs = gamePrefs(this).edit().putString(PLAYER_NAME, name);
-        if (token != null) {
-            prefs.putString("cu_auth_token", token)
-                    .putString("cu_auth_userid", account)
-                    .putString("cu_auth_username", accountName)
-                    .putString("cu_browser_login_origin", origin)
-                    .putString("cu_accounts_url", origin)
-                    .putString("cu_relay_http_url", origin);
-        }
-        return prefs.commit();
-    }
-
-    private void restartGame() {
-        Intent restart = new Intent().setClassName(this, "com.casualtiesport.render.CuRestartActivity");
-        restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        restart.putExtra("cu_main_pid", android.os.Process.myPid());
-        startActivity(restart);
-        closeLogin();
-    }
-
     private void redeem() {
         if (redeeming || closing) return;
         if (requestId == null || verifier == null) {
-            if (!starting) status.setText("游戏登录请求已失效，点「进入 Universal API」重试");
+            if (!starting) status.setText("游戏登录请求已失效，点「重新登录」重试");
             return;
         }
         redeeming = true;
@@ -456,21 +345,31 @@ public final class PartnerBrowserActivity extends Activity {
                         new JSONObject().put("requestId", id).put("verifier", secret));
                 JSONObject record = session.getJSONObject("record");
                 String account = record.getString("id");
-                String accountName = record.optString("username", "");
+                String username = record.getString("username");
                 String token = session.getString("token");
                 if (!account.matches("[a-z0-9]{15}")
                         || !token.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))
                     throw new JSONException("invalid game session");
                 ui.post(() -> {
                     if (closing) return;
-                    String name = playerName(this);
-                    if (!name.matches("[A-Za-z]{3,20}")) {
-                        showPlayerNameDialog(account, accountName, token);
-                    } else if (savePlayerSession(name, account, accountName, token)) {
-                        restartGame();
-                    } else {
+                    boolean saved = getSharedPreferences(getPackageName() + ".v2.playerprefs", MODE_PRIVATE).edit()
+                            .putString("cu_auth_token", token)
+                            .putString("cu_auth_userid", account)
+                            .putString("cu_auth_username", username)
+                            .putString("cu_browser_login_origin", origin)
+                            .putString("cu_accounts_url", origin)
+                            .putString("cu_relay_http_url", origin)
+                            .commit();
+                    if (!saved) {
                         loginFailed("无法保存游戏会话");
+                        return;
                     }
+                    Intent restart = new Intent().setClassName(this,
+                            "com.casualtiesport.render.CuRestartActivity");
+                    restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    restart.putExtra("cu_main_pid", android.os.Process.myPid());
+                    startActivity(restart);
+                    closeLogin();
                 });
             } catch (HttpFailure error) {
                 ui.post(() -> loginFailed("游戏主服返回 HTTP " + error.status));
@@ -487,7 +386,7 @@ public final class PartnerBrowserActivity extends Activity {
         redeeming = false;
         requestId = null;
         verifier = null;
-        status.setText(message + "，点「进入 Universal API」重试");
+        status.setText(message + "，点「重新登录」重试");
     }
 
     private static final class HttpFailure extends IOException {
@@ -541,8 +440,7 @@ public final class PartnerBrowserActivity extends Activity {
             if (!"https".equals(target.getScheme()) || target.getUserInfo() != null) return false;
             String host = target.getHost();
             int port = target.getPort();
-            return (PARTNER_HOST.equals(host) && port == PARTNER_PORT)
-                    || (WEBSITE_HOST.equalsIgnoreCase(host) && (port == -1 || port == 443));
+            return WEBSITE_HOST.equalsIgnoreCase(host) && (port == -1 || port == 443);
         } catch (URISyntaxException | NullPointerException error) {
             return false;
         }

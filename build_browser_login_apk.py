@@ -1,11 +1,10 @@
-"""在现有账号联机 APK 中加入验证合作方证书的网页入口。"""
+"""在现有账号联机 APK 中加入 Universal API 网页登录入口。"""
 
 import argparse
 import hashlib
 import json
 import re
 import shutil
-import ssl
 import struct
 import subprocess
 import tempfile
@@ -16,7 +15,6 @@ from zipfile import ZipFile
 
 
 ANDROID = 'http://schemas.android.com/apk/res/android'
-PARTNER_FINGERPRINT = 'a6f582736a6231e14d4ae8b1e8d6cce48b651973ed4fa6619f781ca34027ab5d'
 JAVA_PACKAGE = 'com.casualtiesport.selfhost'
 APP_ID = 'com.Orsoniks.CasualtiesUnknown'
 LOGIN_SCHEME = 'com.orsoniks.casualtiesunknown.selfhost'
@@ -36,10 +34,6 @@ NETWORK_CONFIG = """<?xml version="1.0" encoding="utf-8"?>
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors><certificates src="system" /></trust-anchors>
     </base-config>
-    <domain-config cleartextTrafficPermitted="false">
-        <domain includeSubdomains="false">192.238.143.158</domain>
-        <trust-anchors><certificates src="@raw/cu_partner_certificate" /></trust-anchors>
-    </domain-config>
 </network-security-config>
 """
 
@@ -163,7 +157,7 @@ def patch_multiplayer(binary: bytearray) -> None:
     struct.pack_into('<I', binary, world_ready_return, arm64_branch(world_ready_return, 0x1B96B50))
 
     patch_join_sync(binary, send_run_state)
-    patch_player_nickname(binary)
+    patch_legacy_player_names(binary)
 
 
 def patch_join_sync(binary: bytearray, send_run_state: int) -> None:
@@ -178,6 +172,17 @@ def patch_join_sync(binary: bytearray, send_run_state: int) -> None:
     consume_load = 0x1AB7150
     consume_load_return = 0x1AB7168
     wait_for_host = duplicate_session_log + 4
+    lobby_fields = 0x1B966B0  # tail of the replaced SendSessionStart log
+    struct.pack_into('<9I', binary, lobby_fields,
+                     0xF000F0EB,  # adrp x11, CuLobbySession_TypeInfo slot page
+                     0xF944456B,  # ldr x11, [x11, #0x888]
+                     0xF940016B,  # ldr x11, [x11]
+                     0xB400006B,  # cbz x11, done
+                     0x3700006B,  # tbnz w11, #0, unresolved (lazy metadata)
+                     0xF9405D6B,  # ldr x11, [x11, #0xb8] (static fields)
+                     0xD65F03C0,  # done: ret
+                     0xAA1F03EB,  # unresolved: mov x11, xzr
+                     0xD65F03C0)  # ret
     struct.pack_into('<6I', binary, consume_load,
                      arm64_branch(consume_load, wait_for_host),
                      0x3900917F,  # strb wzr, [x11, #0x24] (WantsRun)
@@ -186,21 +191,21 @@ def patch_join_sync(binary: bytearray, send_run_state: int) -> None:
                      0x2A1F03F4,  # mov w20, wzr (still waiting)
                      arm64_branch(consume_load + 20, consume_load_return))
     struct.pack_into('<15I', binary, wait_for_host,
+                     arm64_branch(wait_for_host, lobby_fields, link=True),
+                     0xB400726B,  # cbz x11, consume_load + 8
+                     0x3940916A,  # ldrb w10, [x11, #0x24] (WantsRun)
+                     0x3400014A,  # cbz w10, allow (automatic layer sync)
                      0xF000F7C9,  # adrp x9, CuSession_TypeInfo slot page
                      0xF947E529,  # ldr x9, [x9, #0xfc8]
                      0xF9400129,  # ldr x9, [x9]
-                     0xF9405D29,  # ldr x9, [x9, #0xb8]
+                     0xB40000E9,  # cbz x9, wait
+                     0x370000C9,  # tbnz w9, #0, wait (lazy metadata)
+                     0xF9405D29,  # ldr x9, [x9, #0xb8] (static fields)
+                     0xB4000089,  # cbz x9, wait
                      0x39411129,  # ldrb w9, [x9, #0x44] (HostReady)
-                     0xF000F7EB,  # adrp x11, CuLobbySession_TypeInfo slot page
-                     0xF944456B,  # ldr x11, [x11, #0x888]
-                     0xF940016B,  # ldr x11, [x11]
-                     0xB400718B,  # cbz x11, consume_load + 8 (no lobby class)
-                     0xF9405D6B,  # ldr x11, [x11, #0xb8]
-                     0xB400714B,  # cbz x11, consume_load + 8 (no lobby fields)
-                     0x3940916A,  # ldrb w10, [x11, #0x24] (WantsRun)
-                     0x0A290149,  # bic w9, w10, w9 (WantsRun && !HostReady)
-                     0x35007129,  # cbnz w9, consume_load + 16
-                     arm64_branch(wait_for_host + 56, consume_load + 4))
+                     0x34000049,  # cbz w9, wait
+                     arm64_branch(wait_for_host + 52, consume_load + 4),  # allow
+                     arm64_branch(wait_for_host + 56, consume_load + 16))  # wait
 
     # Use the existing 2-second ping to recover a missing join-button state
     # for connected lobby guests and retry an explicit request before receipt.
@@ -225,24 +230,20 @@ def patch_join_sync(binary: bytearray, send_run_state: int) -> None:
     # the frame, instead of passing the stale x0 to the debug logger.
     struct.pack_into('<I', binary, 0x1AB832C, 0xD65F03C0)  # ret
     struct.pack_into('<I', binary, send_ping, arm64_branch(send_ping, retry_after_ping))
-    struct.pack_into('<17I', binary, retry_after_ping,
+    struct.pack_into('<13I', binary, retry_after_ping,
                      arm64_branch(retry_after_ping, 0x1AB32F8, link=True),  # CuClient.Send
-                     0xB000F7E8,  # adrp x8, CuLobbySession_TypeInfo slot page
-                     0xF9444508,  # ldr x8, [x8, #0x888]
-                     0xF9400108,  # ldr x8, [x8]
-                     0xB4000168,  # cbz x8, retry_after_ping + 60
-                     0xF9405D08,  # ldr x8, [x8, #0xb8]
-                     0xB4000128,  # cbz x8, retry_after_ping + 60
-                     0x39409108,  # ldrb w8, [x8, #0x24] (WantsRun)
-                     0x340000E8,  # cbz w8, retry_after_ping + 60
+                     arm64_branch(retry_after_ping + 4, lobby_fields, link=True),
+                     0xB400012B,  # cbz x11, resume
+                     0x39409168,  # ldrb w8, [x11, #0x24] (WantsRun)
+                     0x340000E8,  # cbz w8, resume
                      0xF9400288,  # ldr x8, [x20] (CuClient class)
                      0xF9405D08,  # ldr x8, [x8, #0xb8]
                      0x39431908,  # ldrb w8, [x8, #0xc6] (_loadWorldPending)
-                     0x35000068,  # cbnz w8, retry_after_ping + 60
+                     0x35000068,  # cbnz w8, resume
                      0xAA1F03E0,  # mov x0, xzr
-                     arm64_branch(retry_after_ping + 56, send_join_request, link=True),
-                     0xF9400280,  # ldr x0, [x20]
-                     arm64_branch(retry_after_ping + 64, send_ping + 8))
+                     arm64_branch(retry_after_ping + 40, send_join_request, link=True),
+                     0xF9400280,  # resume: ldr x0, [x20]
+                     arm64_branch(retry_after_ping + 48, send_ping + 8))
 
     # An empty snapshot also replaces the previous run's settings. The
     # existing ApplyRunSettings handles the fallback to lobby settings.
@@ -281,92 +282,138 @@ def patch_join_sync(binary: bytearray, send_run_state: int) -> None:
                      arm64_branch(failed_read + 32, 0x1B9799C))
 
 
-def patch_player_nickname(binary: bytearray) -> None:
-    # Unity refreshes cu_auth_username from the account server. Read the
-    # local preference separately, in the unused SessionStart logging code.
-    read_nickname = 0x1B966B0
-    nickname_key = read_nickname + 44
-    key = b'cu_local_player_name\0'
-    struct.pack_into('<11I', binary, read_nickname,
-                     0xF81F0FFE,  # str x30, [sp, #-16]!
-                     0x10000140,  # adr x0, nickname_key
-                     arm64_branch(read_nickname + 8, 0x1789A80, link=True),  # il2cpp_string_new
-                     0xAA1F03E1,  # mov x1, xzr
-                     arm64_branch(read_nickname + 16, 0x35A4FE0, link=True),  # PlayerPrefs.GetString(key)
-                     0xB4000080,  # cbz x0, restore
-                     0xB9401008,  # ldr w8, [x0, #0x10] (string length)
-                     0x7100011F,  # cmp w8, #0
-                     0x9A9F1000,  # csel x0, x0, xzr, ne
-                     0xF84107FE,  # restore: ldr x30, [sp], #16
-                     0xD65F03C0)  # ret
-    binary[nickname_key:nickname_key + len(key)] = key
+def patch_legacy_player_names(binary: bytearray) -> None:
+    # Replace the Welcome debug log. The guest state is committed before it.
+    # Use its space for display and admission without modifying relay identity.
+    struct.pack_into('<I', binary, 0x1AB3B44, arm64_branch(0x1AB3B44, 0x1AB40A4))
+    display_name = 0x1AB3B60
+    struct.pack_into('<13I', binary, display_name,
+                     0xB4000140,  # cbz x0, done
+                     0xB9401008,  # ldr w8, [x0, #0x10] (UTF-16 length)
+                     0x34000108,  # cbz w8, done
+                     0x91005009,  # add x9, x0, #0x14 (first UTF-16 unit)
+                     0x7840252A,  # next: ldrh w10, [x9], #2
+                     0x5100814A,  # sub w10, w10, #0x20
+                     0x7101795F,  # cmp w10, #0x5e (printable ASCII)
+                     0x54000088,  # b.hi fallback
+                     0x71000508,  # subs w8, w8, #1
+                     0x54FFFF61,  # b.ne next
+                     0xD65F03C0,  # done: ret
+                     0x10000040,  # fallback: adr x0, "Player"
+                     arm64_branch(display_name + 48, 0x1789A80))  # il2cpp_string_new
+    binary[display_name + 52:display_name + 59] = b'Player\0'
 
-    # The host's initial player display name may use the nickname. The
-    # relay handshake and account checks still call CuAccounts.PlayerName.
-    host_name = 0x1B966F4
-    struct.pack_into('<6I', binary, host_name,
+    wrap_name = 0x1AB3B9C
+    struct.pack_into('<4I', binary, wrap_name,
+                     arm64_branch(wrap_name, display_name, link=True),
+                     0xAA0003F3,  # mov x19, x0 (display label)
+                     0x397BF2A8,  # ldrb w8, [x21, #0xefc] (Wrap metadata flag)
+                     arm64_branch(wrap_name + 12, 0x1A7D4C4))
+    struct.pack_into('<I', binary, 0x1A7D4C0, arm64_branch(0x1A7D4C0, wrap_name))
+
+    # RebuildMemberRows assigns the text before calling CuBadges.Wrap.
+    prepare_member = 0x1AB3BAC
+    struct.pack_into('<9I', binary, prepare_member,
+                     0xA9BE03FE,  # stp x30, x0, [sp, #-32]!
+                     0xA9010FE1,  # stp x1, x3, [sp, #16]
+                     0xAA0203E0,  # mov x0, x2 (label value)
+                     arm64_branch(prepare_member + 12, display_name, link=True),
+                     0xAA0003E2,  # mov x2, x0
+                     0xA9410FE1,  # ldp x1, x3, [sp, #16]
+                     0xA8C203FE,  # ldp x30, x0, [sp], #32
+                     0xAA1F03E4,  # mov x4, xzr
+                     arm64_branch(prepare_member + 32, 0x1A62C20))  # CuMpMenu.PrepareRowText
+    struct.pack_into('<I', binary, 0x1A688A4, arm64_branch(0x1A688A4, prepare_member, link=True))
+
+    host_label = 0x1AB3BD0
+    struct.pack_into('<6I', binary, host_label,
+                     0xA9BF23E0,  # stp x0, x8, [sp, #-16]! (localized prefix and separator)
+                     0xF9401260,  # ldr x0, [x19, #0x20] (lobby.hostName)
+                     arm64_branch(host_label + 8, display_name, link=True),
+                     0xAA0003E2,  # mov x2, x0
+                     0xA8C123E0,  # ldp x0, x8, [sp], #16
+                     arm64_branch(host_label + 20, 0x1A62FD8))
+    struct.pack_into('<I', binary, 0x1A62FD4, arm64_branch(0x1A62FD4, host_label))
+
+    body_label = 0x1AB3BE8
+    struct.pack_into('<7I', binary, body_label,
+                     0xAA1303E0,  # mov x0, x19
+                     arm64_branch(body_label + 4, display_name, link=True),
+                     0xAA0003F3,  # mov x19, x0
+                     0x39655AA8,  # ldrb w8, [x21, #0x956] (ApplyNameAndColor metadata flag)
+                     0x37000048,  # tbnz w8, #0, ready
+                     arm64_branch(body_label + 20, 0x1C16988),  # initialize metadata
+                     arm64_branch(body_label + 24, 0x1C169A8))  # ready
+    struct.pack_into('<I', binary, 0x1C16984, arm64_branch(0x1C16984, body_label))
+    remote_label = 0x1AB3C04
+    struct.pack_into('<2I', binary, remote_label,
+                     arm64_branch(remote_label, display_name, link=True),
+                     arm64_branch(remote_label + 4, 0x1B78C28))  # CuRemoteBodies.NameFor epilogue
+    struct.pack_into('<I', binary, 0x1B78BFC, arm64_branch(0x1B78BFC, remote_label))
+
+    # A pure Chinese name is stripped entirely by CuProtocol.SanitiseName,
+    # so it never reaches Welcome and cannot apply the nickname. Use a
+    # stable ASCII admission name for that case to preserve the rejoin key.
+    join_name = 0x1AB3C0C
+    admission_id = 0x1AB3C68
+    struct.pack_into('<11I', binary, join_name,
+                     0xF81E0FFE,  # str x30, [sp, #-32]!
+                     arm64_branch(join_name + 4, 0x1B69748, link=True),  # CuProtocol.SanitiseName
+                     0xB50000E0,  # cbnz x0, done
+                     arm64_branch(join_name + 12, 0x1A74B18, link=True),  # CuAccounts.UserId
+                     0xB40000A0,  # cbz x0, done
+                     0xB9401008,  # ldr w8, [x0, #0x10]
+                     0x71003D1F,  # cmp w8, #15 (game account ID length)
+                     0x54000041,  # b.ne done
+                     arm64_branch(join_name + 32, admission_id, link=True),
+                     0xF84207FE,  # done: ldr x30, [sp], #32
+                     0xD65F03C0)  # ret
+    struct.pack_into('<I', binary, 0x1AB7BD8, arm64_branch(0x1AB7BD8, join_name, link=True))
+
+    safe_account_label = 0x1AB3C58
+    struct.pack_into('<4I', binary, safe_account_label,
                      0xF81F0FFE,  # str x30, [sp, #-16]!
-                     arm64_branch(host_name + 4, read_nickname, link=True),
+                     arm64_branch(safe_account_label + 4, 0x1A74D68, link=True),
                      0xF84107FE,  # ldr x30, [sp], #16
-                     0xB5000040,  # cbnz x0, ret
-                     arm64_branch(host_name + 16, 0x1A74D68),  # CuAccounts.PlayerName fallback
-                     0xD65F03C0)  # ret
-    struct.pack_into('<I', binary, 0x1B91590, arm64_branch(0x1B91590, host_name, link=True))
+                     arm64_branch(safe_account_label + 12, display_name))
+    for offset in (0x1B250F8, 0x1B91590):  # default room title and the host's player label
+        struct.pack_into('<I', binary, offset, arm64_branch(offset, safe_account_label, link=True))
 
-    # After Welcome, the host has admitted the player using the original
-    # name. RequestSetName(0, nickname) renames only the sender and publishes
-    # the existing game roster without changing the saved rejoin key.
-    welcome_log = 0x1AB3B44
-    rename_guard = 0x1ABAFB8
-    struct.pack_into('<I', binary, rename_guard,
-                     arm64_branch(rename_guard, 0x1AB717C, link=True))  # CuClient.IsConnected
-    struct.pack_into('<7I', binary, welcome_log,
-                     arm64_branch(welcome_log, read_nickname, link=True),
-                     0xB40000A0,  # cbz x0, skip_rename
-                     0xAA0003E1,  # mov x1, x0
-                     0x2A1F03E0,  # mov w0, wzr (self)
-                     0xAA1F03E2,  # mov x2, xzr
-                     arm64_branch(welcome_log + 20, 0x1ABAF50, link=True),  # CuClient.RequestSetName
-                     arm64_branch(welcome_log + 24, 0x1AB40A4))  # skip_rename: HandleMessage epilogue
-
-    # Substitute the nickname only when drawing the local member row.
-    # Keep the relay member name available for friend and moderation actions.
-    row_text = 0x1B9670C
-    struct.pack_into('<32I', binary, row_text,
+    # Render the low 60 bits of FNV-1a as "#"+15 hex digits. This fits the
+    # game's 16-character admission limit without sending the raw account ID.
+    struct.pack_into('<32I', binary, admission_id,
                      0xF81D0FFE,  # str x30, [sp, #-48]!
-                     0xA90153F3,  # stp x19, x20, [sp, #16]
-                     0xAA0003F3,  # mov x19, x0 (member)
-                     0x2A0103F4,  # mov w20, w1 (badge)
-                     0xF9400A60,  # ldr x0, [x19, #0x10] (member.id)
-                     0x910083E1,  # add x1, sp, #32
-                     0xAA1F03E2,  # mov x2, xzr
-                     arm64_branch(row_text + 28, 0x2BBE7F8, link=True),  # Byte.TryParse
-                     0x36000240,  # tbz w0, #0, account_name
-                     0x394083E9,  # ldrb w9, [sp, #32] (member's relay slot)
-                     0xD000F128,  # adrp x8, CuLobbyBackend_TypeInfo slot page
-                     0xF9461908,  # ldr x8, [x8, #0xc30]
-                     0xF9400108,  # ldr x8, [x8]
-                     0xB40001A8,  # cbz x8, account_name
-                     0x37000188,  # tbnz w8, #0, account_name (unresolved metadata)
-                     0xF9405D08,  # ldr x8, [x8, #0xb8] (static fields)
-                     0xB4000148,  # cbz x8, account_name
-                     0xF9400108,  # ldr x8, [x8] (Instance)
-                     0xB4000108,  # cbz x8, account_name
-                     0xF9401108,  # ldr x8, [x8, #0x20] (_link)
-                     0xB40000C8,  # cbz x8, account_name
-                     0x39410108,  # ldrb w8, [x8, #0x40] (MySlot)
-                     0x6B09011F,  # cmp w8, w9
-                     0x54000061,  # b.ne account_name
-                     arm64_branch(row_text + 96, read_nickname, link=True),
-                     0xB5000040,  # cbnz x0, wrap
-                     0xF9400E60,  # account_name: ldr x0, [x19, #0x18] (member.name)
-                     0x2A1403E1,  # wrap: mov w1, w20
-                     0xAA1F03E2,  # mov x2, xzr
-                     0xA94153F3,  # ldp x19, x20, [sp, #16]
+                     0x91005009,  # add x9, x0, #0x14 (first ID character)
+                     0xD28464AC,  # mov x12, #0x2325 (FNV offset basis, low bits)
+                     0xF2B0844C,  # movk x12, #0x8422, lsl #16
+                     0xF2D39C8C,  # movk x12, #0x9ce4, lsl #32
+                     0xF2F97E4C,  # movk x12, #0xcbf2, lsl #48
+                     0xD280366B,  # mov x11, #0x1b3 (FNV prime, low bits)
+                     0xF2C0200B,  # movk x11, #0x100, lsl #32
+                     0x528001E8,  # mov w8, #15
+                     0x7840252A,  # hash: ldrh w10, [x9], #2
+                     0xCA0A018C,  # eor x12, x12, x10
+                     0x9B0B7D8C,  # mul x12, x12, x11
+                     0x71000508,  # subs w8, w8, #1
+                     0x54FFFF81,  # b.ne hash
+                     0x910083E9,  # add x9, sp, #32 (end of output)
+                     0x3900013F,  # strb wzr, [x9]
+                     0x528001E8,  # mov w8, #15
+                     0x12000D8A,  # hex: and w10, w12, #0xf
+                     0x1100C14B,  # add w11, w10, #0x30 (digit)
+                     0x11015D4A,  # add w10, w10, #0x57 (letter)
+                     0x7100E57F,  # cmp w11, #0x39
+                     0x1A8A916A,  # csel w10, w11, w10, ls
+                     0x381FFD2A,  # strb w10, [x9, #-1]!
+                     0xD344FD8C,  # lsr x12, x12, #4
+                     0x71000508,  # subs w8, w8, #1
+                     0x54FFFF01,  # b.ne hex
+                     0x52800468,  # mov w8, #0x23 ("#")
+                     0x381FFD28,  # strb w8, [x9, #-1]!
+                     0xAA0903E0,  # mov x0, x9
+                     arm64_branch(admission_id + 116, 0x1789A80, link=True),
                      0xF84307FE,  # ldr x30, [sp], #48
-                     arm64_branch(row_text + 124, 0x1A7D4A8))  # CuBadges.Wrap
-    struct.pack_into('<I', binary, 0x1A689F8, 0xAA1603E0)  # mov x0, x22 (member)
-    struct.pack_into('<I', binary, 0x1A68A08, arm64_branch(0x1A68A08, row_text, link=True))
+                     0xD65F03C0)  # ret
 
 
 def load_wiki_chinese(path: Path) -> dict:
@@ -505,7 +552,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('apk', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--certificate', type=Path, required=True, help='合作方提供的 xw_selfsigned.pem')
+    parser.add_argument('--certificate', type=Path, help='兼容旧构建命令。本站网页登录使用系统证书。')
     parser.add_argument('--apktool', type=Path, required=True)
     parser.add_argument('--android-jar', type=Path, required=True)
     parser.add_argument('--build-tools', type=Path, required=True)
@@ -541,15 +588,9 @@ def main() -> None:
                 parsed.username is not None or parsed.path or parsed.query or parsed.fragment):
             parser.error('游戏地址必须是只有主机和可选端口的 HTTPS 地址。')
     d8 = (args.build_tools / 'lib' / 'd8.jar').resolve()
-    for file in (args.apk, args.certificate, args.apktool, args.android_jar, d8):
+    for file in (args.apk, args.apktool, args.android_jar, d8):
         if not file.is_file():
             parser.error(f'所需文件不存在：{file}')
-    try:
-        der = ssl.PEM_cert_to_DER_cert(args.certificate.read_text(encoding='ascii').strip())
-    except ValueError as error:
-        parser.error(str(error))
-    if hashlib.sha256(der).hexdigest() != PARTNER_FINGERPRINT:
-        parser.error('证书指纹与合作方公布的值不符。')
     java = ['java', '-jar', str(args.apktool.resolve())]
     sources = Path(__file__).resolve().parent / 'android'
 
@@ -564,12 +605,9 @@ def main() -> None:
         if language_source is not None:
             bundle_languages(decoded, language_source, wiki_chinese)
         xml = decoded / 'res' / 'xml'
-        raw = decoded / 'res' / 'raw'
         xml.mkdir(exist_ok=True)
-        raw.mkdir(exist_ok=True)
         security = NETWORK_CONFIG.replace('Permitted="true"', 'Permitted="false"') if game_api else NETWORK_CONFIG
         (xml / 'cu_partner_network.xml').write_text(security, encoding='utf-8')
-        (raw / 'cu_partner_certificate.der').write_bytes(der)
         classes, dex = temp / 'classes', temp / 'dex'
         classes.mkdir()
         dex.mkdir()
