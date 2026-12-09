@@ -23,6 +23,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.InputStream;
@@ -43,6 +44,7 @@ public final class PartnerBrowserActivity extends Activity {
     private static final String RETURN_PATH = "/api/v1/auth/game/return";
     private static final String ASK_FOR_ORIGIN = "configure";
     private static final String SETTINGS = "cu-game-login-settings";
+    private static final String SERVER_CREDITS_PENDING = "server_credits_pending";
     private static final String RELAY_HOST_KEY = "cu_relay_host";
     private static final String RELAY_PORT_KEY = "cu_relay_port";
     private static final String DEFAULT_RELAY_HOST = "103.39.66.4";
@@ -66,6 +68,12 @@ public final class PartnerBrowserActivity extends Activity {
         }
         origin = gameOrigin(this);
         boolean editableOrigin = hasEditableGameOrigin(this);
+        if (editableOrigin && origin != null
+                && getSharedPreferences(SETTINGS, MODE_PRIVATE).getBoolean(SERVER_CREDITS_PENDING, false)) {
+            getIntent().removeExtra(EDIT_ORIGIN);
+            showServerCredits();
+            return;
+        }
         if (editableOrigin && (origin == null || getIntent().getBooleanExtra(EDIT_ORIGIN, false))) {
             showGameOriginDialog();
             return;
@@ -276,18 +284,45 @@ public final class PartnerBrowserActivity extends Activity {
                 prefs.remove("cu_auth_token").remove("cu_auth_userid").remove("cu_auth_username")
                         .remove("cu_browser_login_origin");
             }
+            boolean firstSetup = origin == null;
+            SharedPreferences.Editor settings = getSharedPreferences(SETTINGS, MODE_PRIVATE).edit()
+                    .putString("game_origin", address);
+            if (firstSetup) settings.putBoolean(SERVER_CREDITS_PENDING, true);
             boolean saved = prefs.putString("cu_accounts_url", address).putString("cu_relay_http_url", address).commit()
-                    && getSharedPreferences(SETTINGS, MODE_PRIVATE).edit().putString("game_origin", address).commit();
+                    && settings.commit();
             if (!saved) {
                 input.setError("保存失败，请重试");
                 return;
             }
             dialog.dismiss();
             getIntent().removeExtra(EDIT_ORIGIN);
-            closing = true;
-            recreate();
+            if (firstSetup) showServerCredits();
+            else resumeWithGameOrigin();
         }));
         dialog.show();
+    }
+
+    private void showServerCredits() {
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setMessage("本游戏由朱翎开发\n由我免费提供服务器\n感谢大家支持")
+                .setCancelable(false)
+                .setPositiveButton("确认", null)
+                .create();
+        dialog.setOnShowListener(window -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            boolean saved = getSharedPreferences(SETTINGS, MODE_PRIVATE).edit().remove(SERVER_CREDITS_PENDING).commit();
+            if (!saved) {
+                Toast.makeText(this, "保存失败，请重试", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            dialog.dismiss();
+            resumeWithGameOrigin();
+        }));
+        dialog.show();
+    }
+
+    private void resumeWithGameOrigin() {
+        closing = true;
+        recreate();
     }
 
     private void startGameLogin() {
