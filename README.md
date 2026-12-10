@@ -43,4 +43,4 @@ C:\Android\build-tools\36.0.0\apksigner.bat verify game.apk
 
 联机版打包时自动使用仓库内的 `translations/WikiChinese-v2.0.json`，并在「维基中文 v2.0」和「简体中文」中补充开房、房主设置和联机状态词条。首次运行且没有已保存的语言选择时使用维基中文 v2.0。已有选择会保留，可以在游戏设置中切换。
 
-APK 同时收录语言包原件与安卓版兼容文件。兼容版使用通用暂停提示，缺失的旧词条由原有简体中文补齐。汉字备用字库使用可写的图集，游戏可以在运行时补绘菜单和玩家名称中的生僻字。汉化由 miaosu1097 和维基中文组提供。[维基中文](https://www.nexusmods.com/scavprototype/mods/64)
+APK 同时收录语言包原件与安卓版兼容文件。兼容版使用通用暂停提示，缺失的旧词条由原有简体中文补齐。内置 Unity 数据包和字体图集沿用原版文件。汉化由 miaosu1097 和维基中文组提供。[维基中文](https://www.nexusmods.com/scavprototype/mods/64)

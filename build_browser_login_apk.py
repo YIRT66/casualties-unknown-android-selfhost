@@ -435,12 +435,10 @@ def load_wiki_chinese(path: Path) -> dict:
 
 def bundle_languages(decoded: Path, source: Path, wiki_chinese: dict) -> None:
     import UnityPy
-    from UnityPy.enums import TextureFormat
 
     # When Lang exists, this game enumerates its files instead of the packaged
-    # resources. Copy the original languages into Lang too.
-    unity_assets = decoded / UNITY_ASSETS
-    resources = UnityPy.load(str(unity_assets))
+    # resources. Read the original languages without reserializing the bundle.
+    resources = UnityPy.load(str(decoded / UNITY_ASSETS))
     manager = next((obj.read() for obj in resources.objects if obj.type.name == 'ResourceManager'), None)
     if manager is None:
         raise ValueError('游戏资源中没有找到原有语言列表。')
@@ -475,22 +473,6 @@ def bundle_languages(decoded: Path, source: Path, wiki_chinese: dict) -> None:
     original = decoded / WIKI_CHINESE_ORIGINAL
     original.parent.mkdir()
     shutil.copyfile(source, original)
-
-    # The game's dynamic CJK font appends new glyphs into its current atlas.
-    # ETC2 textures can show the baked glyphs but cannot be updated by TMP.
-    atlases = []
-    for obj in resources.objects:
-        if obj.type.name == 'Texture2D' and obj.peek_name().startswith('unifont-17.0.04 Atlas'):
-            atlases.append(obj.read())
-    if len(atlases) != 6 or any(atlas.m_TextureFormat != TextureFormat.ETC2_RGBA8 or
-                                (atlas.m_Width, atlas.m_Height) != (1024, 1024) or
-                                not atlas.m_IsReadable for atlas in atlases):
-        raise ValueError('客户端的中文备用字体与已验证的账号联机包不符。')
-    for atlas in atlases:
-        # Preserve the existing glyph rectangles and their alpha values.
-        atlas.set_image(atlas.image, TextureFormat.Alpha8)
-        atlas.save()
-    unity_assets.write_bytes(resources.file.save(packer='lz4'))
 
 
 def set_game_login(decoded: Path, game_api: str, runtime_game_api: bool, wiki_chinese: bool = False) -> None:
@@ -644,16 +626,23 @@ def main() -> None:
         built = temp / 'browser-login.apk'
         subprocess.run([*java, 'b', '-o', str(built), str(decoded)], check=True)
         with ZipFile(args.apk) as source, ZipFile(built) as output:
-            assert 'classes2.dex' in output.namelist(), '新安卓登录类未打包'
-            unchanged = [entry for entry in source.infolist()
-                         if not entry.is_dir() and entry.filename.startswith(('assets/', 'lib/'))]
-            if game_api:
-                unchanged = [entry for entry in unchanged if entry.filename not in (ARM64_BINARY, METADATA)
-                             and not entry.filename.startswith('lib/armeabi-v7a/')]
-            if language_source is not None:
-                unchanged = [entry for entry in unchanged if entry.filename != UNITY_ASSETS]
-            if not unchanged or any(output.getinfo(entry.filename).CRC != entry.CRC for entry in unchanged):
-                raise ValueError('打包后原游戏资源校验失败。')
+            packaged = {entry.filename: entry for entry in output.infolist()}
+            if 'classes2.dex' not in packaged:
+                raise ValueError('新安卓登录类未打包。')
+            patched = {ARM64_BINARY, METADATA} if game_api else set()
+            for entry in source.infolist():
+                name = entry.filename
+                if entry.is_dir() or not name.startswith(('assets/', 'lib/')):
+                    continue
+                if game_api and name.startswith('lib/armeabi-v7a/'):
+                    continue
+                result = packaged.get(name)
+                if result is None:
+                    raise ValueError(f'打包后缺少原游戏文件：{name}')
+                if name not in patched and (result.file_size, result.CRC) != (entry.file_size, entry.CRC):
+                    raise ValueError(f'打包后原游戏文件内容改变：{name}')
+                if name.startswith('assets/') and result.compress_type != entry.compress_type:
+                    raise ValueError(f'打包后原游戏资源的 ZIP 存储方式改变：{name}')
         shutil.copyfile(built, args.output)
     print(f'已生成待对齐和签名的 APK。{args.output.resolve()}')
 
