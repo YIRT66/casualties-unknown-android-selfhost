@@ -168,7 +168,7 @@ def launch(args: argparse.Namespace) -> int:
         accounts = subprocess.Popen(
             [str(accounts_exe), 'serve', f'--http=127.0.0.1:{args.accounts_port}', '--automigrate=false',
              '--dir', str(data_dir), '--migrationsDir', str(ROOT / 'pb_migrations'), '--hooksDir', str(ROOT / 'pb_hooks')],
-            cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, creationflags=process_flags,
+            cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, creationflags=process_flags,
         )
         cleanup.callback(stop, accounts)
         wait_for_accounts(accounts, accounts_origin, log_file)
