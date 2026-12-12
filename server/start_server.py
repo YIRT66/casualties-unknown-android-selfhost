@@ -1,6 +1,7 @@
 """启动 Windows 版自建联机后端。"""
 
 import argparse
+import getpass
 import os
 import signal
 import socket
@@ -14,6 +15,7 @@ from urllib.request import ProxyHandler, build_opener
 
 
 ROOT = Path(__file__).resolve().parent
+DEFAULT_WEBSITE = 'https://universal-api-production-fde6f480.up.railway.app'
 
 
 def port(value: str) -> int:
@@ -64,6 +66,22 @@ def launch(args: argparse.Namespace) -> int:
         if not (ROOT / folder).is_dir():
             raise RuntimeError(f'缺少 {folder} 目录。请重新解压完整部署包。')
 
+    env = os.environ.copy()
+    if args.website_login:
+        if args.relay_auth == 'device':
+            raise RuntimeError('网页登录需要账号联机模式。')
+        if not env.get('CU_BROWSER_LOGIN_WEBSITE'):
+            env['CU_BROWSER_LOGIN_WEBSITE'] = DEFAULT_WEBSITE
+        if not env.get('CU_BROWSER_LOGIN_KEY'):
+            if not sys.stdin.isatty():
+                raise RuntimeError('请在启动环境中配置 CU_BROWSER_LOGIN_KEY。')
+            env['CU_BROWSER_LOGIN_KEY'] = getpass.getpass('请输入 Railway 的 GAME_LOGIN_KEY（输入不显示）：')
+        if len(env['CU_BROWSER_LOGIN_KEY']) < 32:
+            raise RuntimeError('网页登录密钥至少需要 32 个字符。')
+        env['CU_RELAY_AUTH'] = 'account'
+    if not env.get('CU_BROWSER_LOGIN_KEY'):
+        print('网站登录和昵称同步未启用。使用 --website-login 启用。', flush=True)
+
     with socket.socket() as listener:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         try:
@@ -76,7 +94,6 @@ def launch(args: argparse.Namespace) -> int:
     data_dir = args.data_dir.resolve()
     data_dir.mkdir(parents=True, exist_ok=True)
     accounts_origin = f'http://127.0.0.1:{args.accounts_port}'
-    env = os.environ.copy()
     env.update(CU_ACCOUNTS_INTERNAL=accounts_origin, CU_HTTP_LISTEN=args.http_listen,
                CU_UDP_BIND=args.udp_bind, CU_UDP_PORT=str(args.udp_port))
     if args.android_signers:
@@ -117,6 +134,8 @@ def main() -> int:
     parser.add_argument('--accounts-port', type=port, default=8090, help='本机 PocketBase 端口')
     parser.add_argument('--android-signers', help='允许的 APK 签名证书 SHA-256 指纹，多枚以逗号分隔')
     parser.add_argument('--relay-auth', choices=('device', 'account'), help='联机认证方式。account 允许已登录账号直接联机')
+    parser.add_argument('--website-login', action='store_true',
+                        help='启用 Universal API 网页登录和昵称同步，优先使用已有的 CU_BROWSER_LOGIN_KEY')
     parser.add_argument('--data-dir', type=Path, default=ROOT / 'pb_data', help='账号及好友数据目录')
     args = parser.parse_args()
     if os.name != 'nt':

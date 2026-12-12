@@ -110,4 +110,23 @@ def fix_game(original: bytes) -> bytes:
         bl 0x1a78e14
         b 0x1a5a1d8
     """, 0x1ACD5AC)
+
+    # 名字校验原本只接受 ASCII。保留原有标点规则及长度限制，
+    # 非 ASCII 字符按 Unity 的 Unicode 字母和数字分类校验。
+    for branch, stub, accept, reject in (
+        (0x1B6D828, 0x1ACD560, 0x1B6D838, 0x1B6D844),
+        (0x1B7B8F0, 0x1ACD584, 0x1B7B900, 0x1B7B910),
+    ):
+        emit(branch, f"b.hi {stub:#x}")
+        emit(stub, f"""
+            cmp w1, #0x80
+            b.lo {reject:#x}
+            mov w0, w1
+            str x1, [sp, #-16]!
+            mov x1, xzr
+            bl 0x2bc3a60
+            ldr x1, [sp], #16
+            cbz w0, {reject:#x}
+            b {accept:#x}
+        """, stub + 0x24)
     return bytes(binary)

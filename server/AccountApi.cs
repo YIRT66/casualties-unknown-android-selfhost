@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Caching.Memory;
 
 sealed record GameAccount(string Id, string Username, string TokenDigest, Guid? WebsiteId = null);
@@ -64,20 +65,30 @@ sealed class AccountApi(IHttpClientFactory clients, IConfiguration config, IMemo
             var subject = grantBody.RootElement.GetProperty("subject").GetString();
             if (!Guid.TryParseExact(subject, "D", out var userId)) return null;
 
-            var name = grantBody.RootElement.TryGetProperty("name", out var websiteName) &&
-                websiteName.ValueKind == JsonValueKind.String ? websiteName.GetString() : null;
+            var name = ReadDisplayName(grantBody.RootElement);
             using var issue = PocketBaseRequest("/api/cu/internal/browser-login", new { subject = userId, name = name ?? "" });
             using var response = await clients.CreateClient("accounts").SendAsync(issue, cancellation);
             if (!response.IsSuccessStatusCode) return null;
-            using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellation),
-                cancellationToken: cancellation);
-            var id = body.RootElement.GetProperty("record").GetProperty("id").GetString();
-            return string.IsNullOrEmpty(id) ? null : (id, body.RootElement.Clone());
+            var body = await JsonNode.ParseAsync(await response.Content.ReadAsStreamAsync(cancellation),
+                cancellationToken: cancellation) as JsonObject;
+            if (body?["record"]?["id"]?.GetValue<string>() is not { Length: 15 } id) return null;
+            // 保持 PocketBase 的内部账号名兼容旧客户端，另传游戏显示名。
+            if (name is not null) body["displayName"] = name;
+            return (id, JsonSerializer.SerializeToElement(body));
         }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException)
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException
+            or KeyNotFoundException or InvalidOperationException)
         {
             return null;
         }
+    }
+
+    private static string? ReadDisplayName(JsonElement profile)
+    {
+        if (!profile.TryGetProperty("name", out var value) || value.ValueKind != JsonValueKind.String) return null;
+        var name = value.GetString()?.Trim();
+        return !string.IsNullOrEmpty(name) && name.EnumerateRunes().Count() <= 32 &&
+            !name.Any(c => char.IsControl(c) || c is '<' or '>') ? name : null;
     }
 
     private HttpRequestMessage PocketBaseRequest(string path, object payload)
@@ -116,10 +127,7 @@ sealed class AccountApi(IHttpClientFactory clients, IConfiguration config, IMemo
                 cancellationToken: cancel);
             var row = json.RootElement;
             if (!row.TryGetProperty("subject", out var uid) || !uid.TryGetGuid(out var returned) ||
-                returned != subject || !row.TryGetProperty("name", out var value)) return null;
-            var name = value.GetString()?.Trim();
-            if (string.IsNullOrEmpty(name) || name.EnumerateRunes().Count() > 32 ||
-                name.Any(c => char.IsControl(c) || c is '<' or '>')) return null;
+                returned != subject || ReadDisplayName(row) is not { } name) return null;
             if (name != account.Username)
             {
                 using var update = PocketBaseRequest("/api/cu/internal/browser-name", new { id = account.Id, subject, name });

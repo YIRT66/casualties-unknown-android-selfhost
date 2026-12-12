@@ -7,15 +7,15 @@
 1. 在当前游戏服务的 CMD 窗口按 Ctrl+C，等联机服务和 PocketBase 都停止。保留 Cloudflare 隧道窗口，避免临时公网地址变化。
 2. 将原目录备份到其他位置，至少保留 `pb_data`、`pb_hooks`、`pb_migrations`、`SelfHost.dll` 及原有启动脚本和配置。备份不要发给其他玩家。
 3. 把升级包解压到包含 `SelfHost.exe`、`pocketbase.exe` 的目录，合并同名文件夹并覆盖对应文件。如果是源代码目录结构，则把 DLL 放到 `bin\windows-x64`，钩子与迁移放在 `start_server.py` 所在目录下。压缩包里不包含账号数据和密钥。
-4. 确认使用原来的环境变量 `CU_BROWSER_LOGIN_WEBSITE` 和 `CU_BROWSER_LOGIN_KEY`。网站地址沿用 `https://universal-api-production-fde6f480.up.railway.app`，密钥与网站游戏授权配置保持一致。用原来的启动方式运行，确保采用账号中继模式。若环境变量已在当前 CMD 生效，可在服务目录运行以下命令。
+4. 双击 `Start-Web-Login.cmd`，或者在主服目录的 CMD 中运行下面的命令。已有的 `CU_BROWSER_LOGIN_WEBSITE` 和 `CU_BROWSER_LOGIN_KEY` 会继续使用。若提示输入密钥，请在服务器窗口输入 Railway 的 `GAME_LOGIN_KEY`。默认网站是 `https://universal-api-production-fde6f480.up.railway.app`。
 
 ```cmd
-python start_server.py --http-listen http://127.0.0.1:8080 --udp-bind 0.0.0.0 --udp-port 7777 --relay-auth account
+python start_server.py --http-listen http://127.0.0.1:8080 --udp-bind 0.0.0.0 --udp-port 7777 --website-login
 ```
 
 这里假设同机 HTTPS 隧道连接 `127.0.0.1:8080`。如果已有其他监听配置，沿用原方式。HTTP 反向代理需要转发 HTTPS 来源信息。UDP 仍使用原映射，账号服务 8090 仅在本机运行。
 
-5. 登录后在网站修改显示名，回到游戏前台，检查自己的名称、房主列表及其他玩家看到的名称。客户端约每 10 秒刷新一次，网络异常时逐步延迟到最多 120 秒重试。显示名优先，其次是用户名，最长 32 个 Unicode 码点。网站邮箱不会用作昵称。仅修改昵称不会创建新账号。
+5. 主服启动时会显示「网站登录与昵称同步 已启用」。在公网 HTTPS 地址访问 `/api/status`，确认 `profileSync` 为 `true`。在网站保存显示名后回到游戏前台，检查自己的昵称和房间玩家名单。客户端通常每 10 秒刷新一次，网络异常时最多每 30 秒重试。优先采用网站显示名，改名后游戏账号保持原样。
 6. 若无法启动，先检查钩子、DLL、环境变量是否配套更新。需要回退时，停止应用并恢复旧 DLL 与钩子。不要覆盖仍在使用的数据库。
 
 ## 原理和源码构建

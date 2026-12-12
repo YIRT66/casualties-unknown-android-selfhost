@@ -1,11 +1,13 @@
 """在 Unicorn 中执行实际 ARM64 分支，在 Unity 对象、网络和物品接口处替换为测试桩。"""
 import struct
 import sys
+import unicodedata
 from zipfile import ZipFile
 
 from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_CODE
 from unicorn.arm64_const import (UC_ARM64_REG_SP as SP, UC_ARM64_REG_X0 as X0, UC_ARM64_REG_X1 as X1,
-                                 UC_ARM64_REG_X19 as X19, UC_ARM64_REG_X22 as X22, UC_ARM64_REG_X25 as X25,
+                                 UC_ARM64_REG_X19 as X19, UC_ARM64_REG_X22 as X22, UC_ARM64_REG_X23 as X23,
+                                 UC_ARM64_REG_X25 as X25,
                                  UC_ARM64_REG_X29 as X29, UC_ARM64_REG_LR as LR, UC_ARM64_REG_PC as PC)
 from game_fixes import fix_game
 
@@ -75,6 +77,34 @@ def execute(code, count, fail=None, tick=False):
     return events
 
 
+def check_name_character(code, start, accept, reject, character, expected):
+    cpu = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
+    target = 0x2bc3a60
+    for page in {start & ~4095, 0x1acd000, target & ~4095}:
+        cpu.mem_map(page, 4096)
+        cpu.mem_write(page, code[page-0x4000:page-0x3000])
+    cpu.mem_map(0x10000, 4096)
+    cpu.reg_write(SP, 0x10800)
+    cpu.reg_write(X0, ord(character))
+    cpu.reg_write(X22, 1)
+    cpu.reg_write(X23, 0x1000000004000563 if start == 0x1b6d7f4 else 0x8000000020002B19)
+
+    def category(vm, pc, size, _):
+        value = chr(vm.reg_read(X0))
+        vm.reg_write(X0, int(unicodedata.category(value) in ("Lu", "Ll", "Lt", "Lm", "Lo", "Nd")))
+        vm.reg_write(PC, vm.reg_read(LR))
+
+    def stop(vm, pc, size, _):
+        vm.emu_stop()
+
+    cpu.hook_add(UC_HOOK_CODE, category, begin=target, end=target)
+    for stop_address in (accept, reject):
+        cpu.hook_add(UC_HOOK_CODE, stop, begin=stop_address, end=stop_address)
+    cpu.emu_start(start, 0, count=50)
+    assert cpu.reg_read(PC) == (accept if expected else reject), repr(character)
+    assert cpu.reg_read(X1) == ord(character) and cpu.reg_read(SP) == 0x10800
+
+
 if __name__ == "__main__":
     with ZipFile(sys.argv[1]) as apk:
         code = fix_game(apk.read("lib/arm64-v8a/libil2cpp.so"))
@@ -88,3 +118,9 @@ if __name__ == "__main__":
                                     [("give", i+1) for i in range(n)])
     assert execute(code, 0, tick=True) == [("register", 0x13000, 0x12000)]
     print("7 项 ARM64 分支测试通过")
+    for start, accept, reject in ((0x1b6d7f4, 0x1b6d838, 0x1b6d844),
+                                  (0x1b7b8bc, 0x1b7b900, 0x1b7b910)):
+        for c, valid in [("棍", True), ("母", True), ("A", True), ("9", True), ("_", True),
+                         ("<", False), (">", False), ("\n", False), ("\u200f", False)]:
+            check_name_character(code, start, accept, reject, c, valid)
+    print("18 项 Unicode 名称校验测试通过")

@@ -34,13 +34,17 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("write", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress ?? IPAddress.None,
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("profile", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress ?? IPAddress.None,
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
 });
 
 var app = builder.Build();
 if (accountRelay) app.Logger.LogInformation("联机认证模式为账号登录。");
+app.Logger.LogInformation("网站登录与昵称同步 {Mode}。", browserLogin ? "已启用" : "未启用");
 app.UseForwardedHeaders(new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto });
 app.UseRateLimiter();
-app.MapGet("/api/status", () => Results.Ok(new { online = true, closed = false }));
+app.MapGet("/api/status", () => Results.Ok(new { online = true, closed = false, profileSync = browserLogin }));
 app.MapGet("/api/lobbies", async (HttpContext context, AccountApi accounts, Relay relay) =>
 {
     // 客户端在登录前读取此接口，判断是否开放联机入口。
@@ -61,7 +65,7 @@ if (browserLogin)
         if (name is null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         relay.UpdateName(account.Id, name);
         return Results.Ok(new { id = account.Id, username = name });
-    }).RequireRateLimiting("write");
+    }).RequireRateLimiting("profile");
 
     app.MapPost("/api/browser-login/exchange", async (HttpContext context, BrowserLoginRequest request,
         AccountApi accounts, Relay relay) =>
@@ -106,10 +110,20 @@ app.MapPost("/api/attest", async (ProofRequest request, HttpContext context, Acc
 
 if (accountRelay)
 {
-    app.MapPost("/api/relay-ticket", async (HttpContext context, AccountApi accounts, AndroidProof proof) =>
+    app.MapPost("/api/relay-ticket", async (HttpContext context, AccountApi accounts, AndroidProof proof, Relay relay) =>
     {
         var user = await accounts.Authenticate(context);
         if (user is null) return Results.Unauthorized();
+        if (user.WebsiteId is not null)
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+            deadline.CancelAfter(TimeSpan.FromSeconds(2));
+            if (await accounts.RefreshName(user, deadline.Token) is { } name)
+            {
+                user = user with { Username = name };
+                relay.UpdateName(user.Id, name);
+            }
+        }
         context.Response.Headers.CacheControl = "no-store";
         var ticket = proof.IssueTicket(user);
         // The Android coroutine reads this field when it completes the single HTTP request.

@@ -356,7 +356,8 @@ public final class PartnerBrowserActivity extends Activity {
                         new JSONObject().put("requestId", id).put("verifier", secret));
                 JSONObject record = session.getJSONObject("record");
                 String account = record.getString("id");
-                String username = record.getString("username");
+                String displayName = session.optString("displayName", "");
+                String username = validName(displayName) ? displayName : record.getString("username");
                 String token = session.getString("token");
                 if (!account.matches("[a-z0-9]{15}") || !validName(username)
                         || !token.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))
@@ -400,7 +401,7 @@ public final class PartnerBrowserActivity extends Activity {
         status.setText(message + "，点「重新登录」重试");
     }
 
-    private static final class HttpFailure extends IOException {
+    static final class HttpFailure extends IOException {
         final int status;
 
         HttpFailure(int status) {

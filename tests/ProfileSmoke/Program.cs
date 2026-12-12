@@ -2,7 +2,10 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using LiteNetLib;
+using LiteNetLib.Utils;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging.Abstractions;
 
 // 网站为本地测试桩，主服账号逻辑和 PocketBase 使用真实实现。测试数据只写入临时目录。
 if (args.Length != 2) throw new ArgumentException("请传入 pocketbase.exe 路径和 server 目录");
@@ -47,17 +50,81 @@ try
     if (await api.Authenticate(ctx) != null) throw new Exception("未登录请求被接受");
     var auth = await api.ExchangeBrowserLogin(new(new string('a', 43), new string('b', 43)), default)
         ?? throw new Exception("登录失败");
+    if (auth.Session.GetProperty("displayName").GetString() != "旧昵称")
+        throw new Exception("网页登录响应缺少中文显示名");
     ctx.Request.Headers.Authorization = "Bearer " + auth.Session.GetProperty("token").GetString();
     var before = await api.Authenticate(ctx) ?? throw new Exception("无法读取绑定关系");
     if (before.Id != auth.Id || before.Username != "旧昵称" || before.WebsiteId != subject)
         throw new Exception("初始昵称或账号错误");
-    site.ReplyId = Guid.NewGuid();
-    if (await api.RefreshName(before, default) != null) throw new Exception("不应接受其他账号的资料");
-    site.ReplyId = subject;
-    if (await api.RefreshName(before, default) != "新昵称甲") throw new Exception("改名失败");
+
+    int relayPort;
+    using (var probe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0)))
+        relayPort = ((IPEndPoint)probe.Client.LocalEndPoint!).Port;
+    config["CU_UDP_PORT"] = relayPort.ToString();
+    var proof = new AndroidProof(config, NullLogger<AndroidProof>.Instance);
+    using var relay = new Relay(proof, config, NullLogger<Relay>.Instance);
+    await relay.StartAsync(default);
+    var listenerEvents = new EventBasedNetListener();
+    string? rosterName = null;
+    listenerEvents.NetworkReceiveEvent += (_, reader, _, _) =>
+    {
+        if (reader.GetByte() == 11 && reader.GetByte() == 1 && reader.GetByte() == 1)
+            rosterName = reader.GetString();
+        reader.Recycle();
+    };
+    var player = new NetManager(listenerEvents);
+    async Task WaitForRoster(string expected)
+    {
+        for (int i = 0; i < 300 && rosterName != expected; ++i)
+        {
+            player.PollEvents();
+            await Task.Delay(10);
+        }
+        if (rosterName != expected) throw new Exception("房间名单没有刷新");
+    }
+
+    if (!player.Start()) throw new Exception("联机测试客户端无法启动");
+    try
+    {
+        var join = new NetDataWriter();
+        join.Put("CasualtiesRelay");
+        join.Put(4);
+        join.Put(92);
+        join.Put("4.3.5.34532.2");
+        join.Put((byte)0);
+        join.Put(auth.Session.GetProperty("token").GetString());
+        join.Put(before.Username);
+        join.Put("中文房间");
+        join.Put((byte)2);
+        join.Put("");
+        join.Put("normal");
+        join.Put("");
+        join.Put((byte)0);
+        join.Put("");
+        join.Put(0L);
+        join.Put("");
+        join.Put("1.1.0a");
+        join.Put(proof.IssueTicket(before));
+        player.Connect("127.0.0.1", relayPort, join);
+        await WaitForRoster("旧昵称");
+
+        site.ReplyId = Guid.NewGuid();
+        if (await api.RefreshName(before, default) != null) throw new Exception("不应接受其他账号的资料");
+        site.ReplyId = subject;
+        var newName = await api.RefreshName(before, default);
+        if (newName != "棍母") throw new Exception("改名失败");
+        relay.UpdateName(before.Id, newName);
+        await WaitForRoster(newName);
+        if (relay.Lobbies.Single().HostName != newName) throw new Exception("大厅房主昵称未更新");
+    }
+    finally
+    {
+        player.Stop();
+        await relay.StopAsync(default);
+    }
     var after = await api.Authenticate(ctx);
-    if (after?.Id != auth.Id || after.Username != "新昵称甲") throw new Exception("账号或昵称持久化错误");
-    Console.WriteLine("主服测试通过，拒绝未登录和错账号响应，中文昵称已写入，玩家 ID 保持不变。");
+    if (after?.Id != auth.Id || after.Username != "棍母") throw new Exception("账号或昵称持久化错误");
+    Console.WriteLine("主服测试通过，中文名更新到当前房间的 UDP 名单，玩家 ID 保持不变。");
 }
 finally
 {
@@ -83,7 +150,7 @@ sealed class Website(Guid subject, string key) : HttpMessageHandler, IHttpClient
         if (profile && (await request.Content!.ReadFromJsonAsync<JsonElement>(cancel)).GetProperty("subject").GetGuid() != expected)
             throw new Exception("网站账号错误");
         return new HttpResponseMessage(HttpStatusCode.OK) {
-            Content = JsonContent.Create(new { subject = ReplyId, name = profile ? "新昵称甲" : "旧昵称" })
+            Content = JsonContent.Create(new { subject = ReplyId, name = profile ? "棍母" : "旧昵称" })
         };
     }
 }
