@@ -38,6 +38,7 @@ import javax.net.ssl.HttpsURLConnection;
 
 public final class PartnerBrowserActivity extends Activity {
     static final String EDIT_ORIGIN = "cu_edit_game_origin";
+    static final String OPEN_MIC_SETTINGS = "com.casualtiesport.selfhost.MIC_SETTINGS";
     private static final String WEBSITE_HOST = "universal-api-production-fde6f480.up.railway.app";
     private static final String SITE = "https://" + WEBSITE_HOST;
     private static final String RETURN_PATH = "/api/v1/auth/game/return";
@@ -60,6 +61,12 @@ public final class PartnerBrowserActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (OPEN_MIC_SETTINGS.equals(getIntent().getAction())) {
+            startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", getPackageName(), null)));
+            finish();
+            return;
+        }
         if (android.os.Build.VERSION.SDK_INT < 24) {
             finish();
             return;

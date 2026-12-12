@@ -2,6 +2,7 @@
 from hashlib import sha256
 
 from keystone import Ks, KS_ARCH_ARM64, KS_MODE_LITTLE_ENDIAN
+from multiplayer_fixes import fix_multiplayer
 
 
 def fix_game(original: bytes) -> bytes:
@@ -140,4 +141,5 @@ def fix_game(original: bytes) -> bytes:
             cbz w0, {reject:#x}
             b {accept:#x}
         """, stub + 0x24)
+    fix_multiplayer(binary, assembler, emit)
     return bytes(binary)

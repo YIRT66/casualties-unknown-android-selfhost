@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using System.Threading.RateLimiting;
 using LiteNetLib;
 using LiteNetLib.Utils;
 using Microsoft.Extensions.Caching.Memory;
@@ -86,26 +87,7 @@ try
     if (!player.Start()) throw new Exception("联机测试客户端无法启动");
     try
     {
-        var join = new NetDataWriter();
-        join.Put("CasualtiesRelay");
-        join.Put(4);
-        join.Put(92);
-        join.Put("4.3.5.34532.2");
-        join.Put((byte)0);
-        join.Put(auth.Session.GetProperty("token").GetString());
-        join.Put(before.Username);
-        join.Put("中文房间");
-        join.Put((byte)2);
-        join.Put("");
-        join.Put("normal");
-        join.Put("");
-        join.Put((byte)0);
-        join.Put("");
-        join.Put(0L);
-        join.Put("");
-        join.Put("1.1.0a");
-        join.Put(proof.IssueTicket(before));
-        player.Connect("127.0.0.1", relayPort, join);
+        player.Connect("127.0.0.1", relayPort, Join(0, auth.Session.GetProperty("token").GetString()!, before, "", proof));
         await WaitForRoster("旧昵称");
 
         site.ReplyId = Guid.NewGuid();
@@ -116,6 +98,56 @@ try
         relay.UpdateName(before.Id, newName);
         await WaitForRoster(newName);
         if (relay.Lobbies.Single().HostName != newName) throw new Exception("大厅房主昵称未更新");
+        site.ReplyId = Guid.NewGuid();
+        var guest = await api.ExchangeBrowserLogin(new(new string('c', 43), new string('d', 43)), default)
+            ?? throw new Exception("测试房客登录失败");
+        site.ReplyId = subject;
+        var guestToken = guest.Session.GetProperty("token").GetString()!;
+        var guestContext = new DefaultHttpContext();
+        guestContext.Request.Headers.Authorization = guestToken;
+        var guestAccount = await api.Authenticate(guestContext) ?? throw new Exception("测试房客账号无效");
+        var room = relay.Lobbies.Single().Id;
+        var web = WebApplication.CreateBuilder();
+        web.Logging.ClearProviders();
+        web.WebHost.UseUrls("http://127.0.0.1:0");
+        web.Services.AddSingleton(relay);
+        web.Services.AddSingleton(api);
+        web.Services.AddSingleton<RoomMusic>();
+        web.Services.AddRateLimiter(options =>
+        {
+            options.AddPolicy("write", _ => RateLimitPartition.GetNoLimiter(0));
+            options.AddPolicy("profile", _ => RateLimitPartition.GetNoLimiter(0));
+        });
+        await using var app = web.Build();
+        app.UseRateLimiter();
+        RoomMusic.Map(app);
+        await app.StartAsync();
+        using var music = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        var path = $"/api/room-music/{room}/{new string('a', 32)}/wav";
+        var wave = "RIFF\0\0\0\0WAVEfmt "u8.ToArray();
+        using (var request = new HttpRequestMessage(HttpMethod.Put, path) { Content = new ByteArrayContent(wave) })
+        {
+            request.Headers.TryAddWithoutValidation("Authorization", ctx.Request.Headers.Authorization.ToString());
+            using var response = await music.SendAsync(request);
+            if (response.StatusCode != HttpStatusCode.NoContent) throw new Exception("房主上传音频失败 " + response.StatusCode);
+        }
+        music.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", guestToken);
+        using (var response = await music.GetAsync(path))
+            if (response.StatusCode != HttpStatusCode.NotFound) throw new Exception("房外账号读取了房间音频");
+        var second = new NetManager(new EventBasedNetListener());
+        if (!second.Start()) throw new Exception("无法启动第二个测试客户端");
+        try
+        {
+            second.Connect("127.0.0.1", relayPort, Join(1, guestToken, guestAccount, room, proof));
+            for (int i = 0; i < 300 && !relay.IsInRoom(guest.Id, room); i++)
+            {
+                second.PollEvents();
+                await Task.Delay(10);
+            }
+            if (!relay.IsInRoom(guest.Id, room) || !(await music.GetByteArrayAsync(path)).SequenceEqual(wave))
+                throw new Exception("同房间成员无法读取完整音频");
+        }
+        finally { second.Stop(); }
     }
     finally
     {
@@ -124,7 +156,7 @@ try
     }
     var after = await api.Authenticate(ctx);
     if (after?.Id != auth.Id || after.Username != "棍母") throw new Exception("账号或昵称持久化错误");
-    Console.WriteLine("主服测试通过，中文名更新到当前房间的 UDP 名单，玩家 ID 保持不变。");
+    Console.WriteLine("主服测试通过。中文名同步到房间名单，同房间成员可以下载完整音频，房外账号无法读取。");
 }
 finally
 {
@@ -136,6 +168,30 @@ finally
         try { dir.Delete(true); break; }
         catch (IOException) when (i < 10) { await Task.Delay(200); }
     }
+}
+
+static NetDataWriter Join(byte mode, string token, GameAccount account, string room, AndroidProof proof)
+{
+    var join = new NetDataWriter();
+    join.Put("CasualtiesRelay");
+    join.Put(4);
+    join.Put(92);
+    join.Put("4.3.5.34532.2");
+    join.Put(mode);
+    join.Put(token);
+    join.Put(account.Username);
+    join.Put("中文房间");
+    join.Put((byte)2);
+    join.Put(room);
+    join.Put("normal");
+    join.Put("");
+    join.Put((byte)0);
+    join.Put("");
+    join.Put(0L);
+    join.Put("");
+    join.Put("1.1.0a");
+    join.Put(proof.IssueTicket(account));
+    return join;
 }
 
 sealed class Website(Guid subject, string key) : HttpMessageHandler, IHttpClientFactory

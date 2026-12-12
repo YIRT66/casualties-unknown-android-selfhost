@@ -6,10 +6,12 @@ from zipfile import ZipFile
 
 from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_CODE
 from unicorn.arm64_const import (UC_ARM64_REG_SP as SP, UC_ARM64_REG_X0 as X0, UC_ARM64_REG_X1 as X1,
+                                 UC_ARM64_REG_S0 as S0, UC_ARM64_REG_X21 as X21,
                                  UC_ARM64_REG_X19 as X19, UC_ARM64_REG_X22 as X22, UC_ARM64_REG_X23 as X23,
                                  UC_ARM64_REG_X25 as X25,
                                  UC_ARM64_REG_X29 as X29, UC_ARM64_REG_LR as LR, UC_ARM64_REG_PC as PC)
 from game_fixes import fix_game
+from multiplayer_fixes import TEXT_END, PLAYBACK_POINTER
 
 
 def execute(code, count, fail=None, tick=False):
@@ -131,6 +133,73 @@ def check_display_name(code, name, expected):
     assert cpu.reg_read(X0) == (text_object if expected else 0), repr(name)
 
 
+def check_multiplayer(code):
+    def fixture(*addresses):
+        cpu = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
+        for page in {address & ~4095 for address in addresses}:
+            cpu.mem_map(page, 4096)
+            cpu.mem_write(page, code[page - 0x4000:page - 0x3000])
+        cpu.mem_map(0x10000, 0x4000)
+        cpu.reg_write(SP, 0x13100)
+        cpu.reg_write(LR, 0x13400)
+        return cpu
+
+    def put(cpu, address, fmt, value):
+        cpu.mem_write(address, struct.pack("<" + fmt, value))
+
+    for health, stock, expected in ((700, 1, "tick"), (200, 1, "tick"), (199, 1, "drop"), (0, 0, "done")):
+        cpu = fixture(TEXT_END, 0x19d2ecc, 0x19d16a0)
+        cpu.reg_write(X0, 0x10000)
+        put(cpu, 0x10020, "Q", 0x10100)
+        put(cpu, 0x10128, "f", health)
+        put(cpu, 0x10050, "Q", 0x10200)
+        put(cpu, 0x10218, "I", stock)
+        calls = []
+
+        def trader(vm, pc, size, _):
+            calls.append("drop" if pc == 0x19d2ecc else "tick")
+            assert vm.reg_read(X0) == 0x10000
+            vm.reg_write(PC, vm.reg_read(LR))
+
+        for target in (0x19d2ecc, 0x19d16a0):
+            cpu.hook_add(UC_HOOK_CODE, trader, begin=target, end=target)
+        cpu.emu_start(TEXT_END, 0x13400, count=100)
+        assert calls == ([] if expected == "done" else [expected])
+        assert cpu.reg_read(SP) == 0x13100
+
+    for name, battery_type, safe in (("gravbag", "", True), ("gravbag", "mediumbattery", False), ("lamp", "", False)):
+        cpu = fixture(TEXT_END, 0x189c520, 0x189caa4)
+        cpu.reg_write(X19, 0x10000)
+        put(cpu, 0x10020, "Q", 0x10100)
+        put(cpu, 0x10050, "Q", 0x10200)
+        put(cpu, 0x10228, "Q", 0x10300)
+        for text, address in ((name, 0x10100), (battery_type, 0x10300)):
+            put(cpu, address + 0x10, "I", len(text))
+            cpu.mem_write(address + 0x14, text.encode("utf-16le"))
+        finish = 0x189caa4 if safe else 0x189c524
+        cpu.emu_start(0x189c520, finish, count=100)
+        assert cpu.reg_read(PC) == finish
+
+    for charge, expected in ((0.75, 0.75), (0.0, 0.0), (-1.0, 0.25), (1.1, 0.25), (float("nan"), 0.25)):
+        cpu = fixture(TEXT_END, 0x1a8372c)
+        cpu.reg_write(X21, 0x10228)
+        cpu.reg_write(S0, struct.unpack("<I", struct.pack("<f", charge))[0])
+        put(cpu, 0x13118, "f", charge)
+        put(cpu, 0x10238, "Q", 0x10100)
+        put(cpu, 0x10128, "f", 0.25)
+        cpu.emu_start(0x1a8372c, 0x1a83730, count=100)
+        assert cpu.reg_read(PC) == 0x1a83730
+        assert struct.unpack("<f", cpu.mem_read(0x10128, 4))[0] == expected
+
+    programs = struct.unpack_from("<Q", code, 32)[0]
+    size, count = struct.unpack_from("<2H", code, 54)
+    segments = [struct.unpack_from("<II6Q", code, row) for row in range(programs, programs + size * count, size)]
+    assert any(kind == 1 and flags == 5 and va <= TEXT_END < va + file_size
+               for kind, flags, _, va, _, file_size, _, _ in segments)
+    assert any(kind == 1 and flags == 6 and va + memory == PLAYBACK_POINTER + 8
+               for kind, flags, _, va, _, _, memory, _ in segments)
+
+
 if __name__ == "__main__":
     with ZipFile(sys.argv[1]) as apk:
         code = fix_game(apk.read("lib/arm64-v8a/libil2cpp.so"))
@@ -154,3 +223,5 @@ if __name__ == "__main__":
                         ("𠀀𠮷", True), ("", True), ("x\t", False), ("x\x7f", False), ("x\x85", False)]:
         check_display_name(code, name, valid)
     print("9 项房间标题和玩家名单显示测试通过")
+    check_multiplayer(code)
+    print("商人掉落、重力袋空电池槽及联机电量分支通过")

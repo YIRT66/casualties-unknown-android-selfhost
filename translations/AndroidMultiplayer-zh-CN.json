@@ -10,7 +10,7 @@
   "voicedenymindwipe": "记忆已被清除，无法说话。",
   "voicedenyunconscious": "昏迷中无法说话。",
   "voicedenyamputated": "身体已不复存在，无法说话。",
-  "voicedenypermission": "语音聊天需要麦克风权限。",
+  "voicedenypermission": "请在安卓的应用信息中打开「权限 → 麦克风」，选择「仅在使用应用时允许」。",
   "voicenomic": "未找到麦克风。",
   "mprevived": "哇！",
   "mprecruit": "招募",

@@ -17,6 +17,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Collections;
+import java.util.Arrays;
 
 public final class BrowserLoginApplication extends Application implements Application.ActivityLifecycleCallbacks {
     private static final String UNITY_ACTIVITY = "com.casualtiesport.render.CuUnityActivity";
@@ -26,6 +27,11 @@ public final class BrowserLoginApplication extends Application implements Applic
     @Override
     public void onCreate() {
         super.onCreate();
+        try {
+            RoomMusic.initialize(this);
+        } catch (UnsatisfiedLinkError error) {
+            Log.w("CuRoomMusic", "无法初始化联机音频", error);
+        }
         SharedPreferences prefs = getSharedPreferences(getPackageName() + ".v2.playerprefs", MODE_PRIVATE);
         installBundledLanguages(prefs);
         PartnerBrowserActivity.installRelay(this, prefs);
@@ -37,7 +43,7 @@ public final class BrowserLoginApplication extends Application implements Applic
             }
             edit.putString("cu_accounts_url", origin).putString("cu_relay_http_url", origin).commit();
         }
-        if (Build.VERSION.SDK_INT >= 24 && PartnerBrowserActivity.hasEditableGameOrigin(this)) {
+        if (Build.VERSION.SDK_INT >= 24) {
             registerActivityLifecycleCallbacks(this);
         }
     }
@@ -101,11 +107,16 @@ public final class BrowserLoginApplication extends Application implements Applic
             return false;
         }
     }
+    private static boolean isGame(Activity activity) {
+        String name = activity.getClass().getName();
+        return UNITY_ACTIVITY.equals(name) || "com.unity3d.player.UnityPlayerActivity".equals(name);
+    }
 
     @Override
     public void onActivityResumed(Activity activity) {
-        if (!UNITY_ACTIVITY.equals(activity.getClass().getName())) return;
-        profile.start(this);
+        if (!isGame(activity)) return;
+        boolean editable = PartnerBrowserActivity.hasEditableGameOrigin(this);
+        if (editable) profile.start(this);
         if (offeredSetup) return;
         offeredSetup = true;
         Intent settings = new Intent(activity, PartnerBrowserActivity.class)
@@ -119,14 +130,20 @@ public final class BrowserLoginApplication extends Application implements Applic
                         .setLongLabel("设置游戏主服地址")
                         .setIntent(settings)
                         .build();
+                ShortcutInfo microphone = new ShortcutInfo.Builder(this, "cu-game-microphone")
+                        .setShortLabel("麦克风权限")
+                        .setIntent(new Intent(activity, PartnerBrowserActivity.class)
+                                .setAction(PartnerBrowserActivity.OPEN_MIC_SETTINGS))
+                        .build();
                 try {
-                    manager.addDynamicShortcuts(Collections.singletonList(shortcut));
+                    manager.addDynamicShortcuts(editable ? Arrays.asList(shortcut, microphone)
+                            : Collections.singletonList(microphone));
                 } catch (IllegalArgumentException | IllegalStateException error) {
                     android.util.Log.w("CuWebLogin", "此启动器暂时无法添加主服设置快捷方式", error);
                 }
             }
         }
-        if (PartnerBrowserActivity.gameOrigin(activity) == null) activity.startActivity(settings);
+        if (editable && PartnerBrowserActivity.gameOrigin(activity) == null) activity.startActivity(settings);
     }
 
     @Override public void onActivityCreated(Activity activity, Bundle state) {}
@@ -134,7 +151,7 @@ public final class BrowserLoginApplication extends Application implements Applic
     private final GameProfile profile = new GameProfile();
 
     @Override public void onActivityPaused(Activity activity) {
-        if (UNITY_ACTIVITY.equals(activity.getClass().getName())) profile.stop();
+        if (isGame(activity)) profile.stop();
     }
     @Override public void onActivityStopped(Activity activity) {}
     @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) {}

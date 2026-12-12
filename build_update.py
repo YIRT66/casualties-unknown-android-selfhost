@@ -10,7 +10,7 @@ import secrets
 import struct
 import subprocess
 import tempfile
-from zipfile import ZipFile
+from zipfile import ZipFile, ZIP_STORED
 
 import UnityPy
 from PIL import Image
@@ -29,7 +29,7 @@ UNITY = "assets/bin/Data/data.unity3d"
 LIB = "lib/arm64-v8a/libil2cpp.so"
 LOCALES = "assets/cu-language/"
 PACKAGE = "com.Orsoniks.CasualtiesUnknown.webpreview"
-VERSION = 12
+VERSION = 13
 
 
 def version_manifest(raw):
@@ -55,7 +55,7 @@ def version_manifest(raw):
                     old = "6.6.0".encode("utf-16le")
                     if data.count(old) != 1:
                         raise ValueError("版本名不匹配")
-                    return bytes(data.replace(old, "6.6.3".encode("utf-16le")))
+                    return bytes(data.replace(old, "6.6.4".encode("utf-16le")))
             break
         pos += length
     raise ValueError("无法定位 versionCode")
@@ -132,6 +132,19 @@ def compile_java(sdk, build, tmp):
     return (dex / "classes.dex").read_bytes()
 
 
+def compile_playback(sdk, tmp):
+    platform = "windows-x86_64" if os.name == "nt" else "linux-x86_64"
+    executable = "clang.exe" if os.name == "nt" else "clang"
+    compilers = sorted((sdk / "ndk").glob(f"*/toolchains/llvm/prebuilt/{platform}/bin/{executable}"))
+    if not compilers:
+        raise ValueError("需要 Android NDK 27 或更高版本编译联机音频")
+    out = tmp / "libcuplayback.so"
+    subprocess.run([compilers[-1], "--target=aarch64-linux-android23", "-std=c17", "-Os", "-fPIC", "-shared",
+                    "-Wl,-soname,libcuplayback.so", "-Wl,-z,max-page-size=16384", "-fvisibility=hidden",
+                    "-Wall", "-Wextra", "-Werror", "-o", out, ROOT / "android/room_music.c"], check=True)
+    return out.read_bytes()
+
+
 def signing_store(path, password, tmp):
     if path.suffix.lower() != ".aes":
         return path, password
@@ -185,12 +198,15 @@ def main():
             modified[LIB] = fix_game(base.read(LIB))
             modified["classes2.dex"] = compile_java(args.sdk, build, tmp)
             modified[UNITY] = fix_fonts(base.read(UNITY))
+            playback = "lib/arm64-v8a/libcuplayback.so"
+            modified[playback] = compile_playback(args.sdk, tmp)
             for entry in base.infolist():
                 name = entry.filename
                 if name.startswith("META-INF/"):
                     continue
                 apk.writestr(name, modified[name] if name in modified else base.read(entry),
                              compress_type=entry.compress_type)
+            apk.writestr(playback, modified[playback], compress_type=ZIP_STORED)
         subprocess.run([align, "-P", "16", "-f", "4", raw, aligned], check=True)
         subprocess.run([*signer, "sign", "--ks", store, "--ks-pass", "env:LOCAL_BUILD_PASSWORD",
                         "--out", signed, aligned], env={**os.environ, "LOCAL_BUILD_PASSWORD": pw}, check=True)

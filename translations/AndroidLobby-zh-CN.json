@@ -261,11 +261,11 @@
   "gamesetchatpreviewside": "横向显示聊天预览",
   "gamesetchatpreviewsidedsc": "将聊天预览显示在输入框旁边。",
   "gamesetvoicechat": "开启语音聊天",
-  "gamesetvoicechatdsc": "在联机时使用麦克风。",
+  "gamesetvoicechatdsc": "允许使用麦克风。若此前拒绝授权，请在安卓的应用权限中允许麦克风。",
   "gamesetvoicevolume": "语音音量",
   "gamesetvoicevolumedsc": "调整其他玩家语音的播放音量。",
   "gamesetvoicemicgain": "麦克风音量",
   "gamesetvoice": "按住说话",
-  "gamesetvoicedsc": "按住聊天或终端图标使用语音。",
+  "gamesetvoicedsc": "房主开启语音后，进入地图并长按聊天或终端图标，与附近玩家通话。",
   "gamesetchat": "打开或关闭聊天"
 }

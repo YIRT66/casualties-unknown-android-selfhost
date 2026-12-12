@@ -9,6 +9,7 @@
     <Compile Include="../../server/AndroidProof.cs" Link="AndroidProof.cs" />
     <Compile Include="../../server/AndroidTrustStore.cs" Link="AndroidTrustStore.cs" />
     <Compile Include="../../server/Relay.cs" Link="Relay.cs" />
+    <Compile Include="../../server/RoomMusic.cs" Link="RoomMusic.cs" />
     <PackageReference Include="LiteNetLib" Version="1.3.5" />
   </ItemGroup>
 </Project>

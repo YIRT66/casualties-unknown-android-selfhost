@@ -27,6 +27,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<AccountApi>();
 builder.Services.AddSingleton<AndroidProof>();
 builder.Services.AddSingleton<Relay>();
+builder.Services.AddSingleton<RoomMusic>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<Relay>());
 builder.Services.AddRateLimiter(options =>
 {
@@ -44,6 +45,7 @@ if (accountRelay) app.Logger.LogInformation("联机认证模式为账号登录�
 app.Logger.LogInformation("网站登录与昵称同步 {Mode}。", browserLogin ? "已启用" : "未启用");
 app.UseForwardedHeaders(new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto });
 app.UseRateLimiter();
+RoomMusic.Map(app);
 app.MapGet("/api/status", () => Results.Ok(new { online = true, closed = false, profileSync = browserLogin }));
 app.MapGet("/api/lobbies", async (HttpContext context, AccountApi accounts, Relay relay) =>
 {
