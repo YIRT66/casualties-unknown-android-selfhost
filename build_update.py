@@ -79,7 +79,8 @@ def languages(base):
             merged[section] = zh[section] | wiki[section] | lang[section]
         merged["other"].update(updates)
         for key, value in en["other"].items():
-            if value and key.startswith(("gameset", "tab", "pad", "skin", "touch", "runset", "save", "music")):
+            if value and key.startswith(("gameset", "tab", "pad", "skin", "touch", "runset", "save", "music",
+                                         "multiplayer", "mp", "spectate", "ogoffer", "voice")):
                 if merged["other"].get(key, value) == value:
                     raise ValueError("缺少设置翻译 " + key)
         body = json.dumps(merged, ensure_ascii=False, separators=(",", ":"))

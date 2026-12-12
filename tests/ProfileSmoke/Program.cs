@@ -1,0 +1,89 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using Microsoft.Extensions.Caching.Memory;
+
+// 网站为本地测试桩，主服账号逻辑和 PocketBase 使用真实实现。测试数据只写入临时目录。
+if (args.Length != 2) throw new ArgumentException("请传入 pocketbase.exe 路径和 server 目录");
+var dir = Directory.CreateTempSubdirectory("cu-profile-");
+var key = Guid.NewGuid().ToString("N");
+var subject = Guid.NewGuid();
+var server = Path.GetFullPath(args[1]);
+using var listener = new TcpListener(IPAddress.Loopback, 0);
+listener.Start();
+var origin = $"127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}";
+listener.Stop();
+var options = new ProcessStartInfo(Path.GetFullPath(args[0])) {
+    WorkingDirectory = dir.FullName, UseShellExecute = false, CreateNoWindow = true,
+    RedirectStandardOutput = true, RedirectStandardError = true,
+    ArgumentList = { "serve", "--http", origin, "--automigrate=false",
+        "--dir", Path.Combine(dir.FullName, "data"), "--migrationsDir", Path.Combine(server, "pb_migrations"),
+        "--hooksDir", Path.Combine(server, "pb_hooks") }
+};
+options.Environment["CU_BROWSER_LOGIN_KEY"] = key;
+using var pb = Process.Start(options)!;
+pb.BeginOutputReadLine();
+pb.BeginErrorReadLine();
+try
+{
+    var site = new Website(subject, key);
+    var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
+        ["CU_ACCOUNTS_INTERNAL"] = "http://" + origin,
+        ["CU_BROWSER_LOGIN_KEY"] = key,
+        ["CU_BROWSER_LOGIN_WEBSITE"] = "https://website.invalid/"
+    }).Build();
+    using var cache = new MemoryCache(new MemoryCacheOptions());
+    var api = new AccountApi(site, config, cache);
+    using var http = new HttpClient { BaseAddress = new Uri("http://" + origin) };
+    for (int i = 0; i < 60; i++)
+    {
+        if (pb.HasExited) throw new Exception("临时 PocketBase 启动失败");
+        try { if ((await http.GetAsync("/api/health")).IsSuccessStatusCode) break; }
+        catch (HttpRequestException) { }
+        await Task.Delay(100);
+    }
+    var ctx = new DefaultHttpContext();
+    if (await api.Authenticate(ctx) != null) throw new Exception("未登录请求被接受");
+    var auth = await api.ExchangeBrowserLogin(new(new string('a', 43), new string('b', 43)), default)
+        ?? throw new Exception("登录失败");
+    ctx.Request.Headers.Authorization = "Bearer " + auth.Session.GetProperty("token").GetString();
+    var before = await api.Authenticate(ctx) ?? throw new Exception("无法读取绑定关系");
+    if (before.Id != auth.Id || before.Username != "旧昵称" || before.WebsiteId != subject)
+        throw new Exception("初始昵称或账号错误");
+    site.ReplyId = Guid.NewGuid();
+    if (await api.RefreshName(before, default) != null) throw new Exception("不应接受其他账号的资料");
+    site.ReplyId = subject;
+    if (await api.RefreshName(before, default) != "新昵称甲") throw new Exception("改名失败");
+    var after = await api.Authenticate(ctx);
+    if (after?.Id != auth.Id || after.Username != "新昵称甲") throw new Exception("账号或昵称持久化错误");
+    Console.WriteLine("主服测试通过，拒绝未登录和错账号响应，中文昵称已写入，玩家 ID 保持不变。");
+}
+finally
+{
+    if (!pb.HasExited) pb.Kill();
+    await pb.WaitForExitAsync();
+    pb.Dispose();
+    for (int i = 0; ; i++)
+    {
+        try { dir.Delete(true); break; }
+        catch (IOException) when (i < 10) { await Task.Delay(200); }
+    }
+}
+
+sealed class Website(Guid subject, string key) : HttpMessageHandler, IHttpClientFactory
+{
+    private readonly Guid expected = subject;
+    public Guid ReplyId { get; set; } = subject;
+    public HttpClient CreateClient(string name) => name == "web-login" ? new HttpClient(this, false) : new HttpClient();
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+    {
+        if (request.Headers.GetValues("X-Game-Login-Key").Single() != key) throw new Exception("主服认证失败");
+        var profile = request.RequestUri!.AbsolutePath == "/api/v1/auth/game/profile";
+        if (profile && (await request.Content!.ReadFromJsonAsync<JsonElement>(cancel)).GetProperty("subject").GetGuid() != expected)
+            throw new Exception("网站账号错误");
+        return new HttpResponseMessage(HttpStatusCode.OK) {
+            Content = JsonContent.Create(new { subject = ReplyId, name = profile ? "新昵称甲" : "旧昵称" })
+        };
+    }
+}

@@ -34,4 +34,6 @@ python build_update.py ..\base.apk.1 ..\Casualties-6.6.1-v10.apk --sdk E:\Androi
 
 在「主服」设置中分别填写账号服务的公网 HTTPS 地址和同一套主服的 UDP 中继地址。默认 UDP 中继为 `103.39.66.4:36028`。如果使用 Cloudflare HTTPS 隧道登录，UDP 中继仍应填写实际的公网 UDP 地址和映射端口。
 
-Android 网页登录的 Java 源码在 `android/`，打包及联机补丁在 `build_browser_login_apk.py`。Unity 游戏本体在 APK 中以原生库和资源形式提供。
+Android 网页登录的 Java 源码在 `android/`，更新打包和游戏逻辑修改分别在 `build_update.py` 和 `game_fixes.py`。Unity 游戏本体在 APK 中以原生库和资源形式提供。
+
+Windows 主服见 [升级说明](server/README.md)。网站服务的代码在 Universal API 仓库，网站密钥只配置在网站、主服和本机 PocketBase 进程中。

@@ -316,6 +316,7 @@ def bundle_languages(decoded: Path, source: Path, wiki_chinese: dict) -> None:
     chinese = languages['zh-CN']
     lobby = json.loads(LOBBY_CHINESE_SOURCE.read_text(encoding='utf-8'))
     lobby.update(json.loads((TRANSLATIONS / 'AndroidSettings-zh-CN.json').read_text(encoding='utf-8')))
+    lobby.update(json.loads((TRANSLATIONS / 'AndroidMultiplayer-zh-CN.json').read_text(encoding='utf-8')))
     if lobby.keys() - languages['EN']['other'].keys():
         raise ValueError('联机汉化含有此游戏版本不支持的词条。')
     for section in ('main', 'buildings', 'moodles', 'other'):
