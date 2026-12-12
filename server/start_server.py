@@ -55,6 +55,69 @@ def wait_for_accounts(process: subprocess.Popen, origin: str, log_file: Path) ->
     raise RuntimeError(f'等待账号服务超时。日志见 {log_file}')
 
 
+def prompt_website_key() -> str:
+    if not sys.stdin.isatty():
+        raise RuntimeError('请在启动环境中配置 CU_BROWSER_LOGIN_KEY。')
+
+    try:
+        import tkinter as tk
+        from tkinter import ttk
+    except ImportError:
+        return getpass.getpass('请输入 Railway 的 GAME_LOGIN_KEY（输入不显示）：')
+    try:
+        window = tk.Tk()
+    except tk.TclError:
+        return getpass.getpass('请输入 Railway 的 GAME_LOGIN_KEY（输入不显示）：')
+
+    key = ''
+    try:
+        window.title('启动游戏主服')
+        window.resizable(False, False)
+        window.attributes('-topmost', True)
+        content = ttk.Frame(window, padding=16)
+        content.grid(sticky='nsew')
+        ttk.Label(content, text='请粘贴 Railway 的 GAME_LOGIN_KEY。').grid(
+            row=0, column=0, columnspan=2, sticky='w')
+        field = ttk.Entry(content, width=42, show='*')
+        field.grid(row=1, column=0, pady=(8, 4), sticky='ew')
+        status = ttk.Label(content)
+        status.grid(row=2, column=0, columnspan=2, sticky='w')
+
+        def paste():
+            try:
+                value = window.clipboard_get().rstrip('\r\n')
+            except tk.TclError:
+                status.configure(text='剪贴板没有文字，请先复制密钥。')
+                return
+            field.delete(0, tk.END)
+            field.insert(0, value)
+            status.configure(text='')
+            field.focus_set()
+
+        def confirm(_event=None):
+            nonlocal key
+            value = field.get().rstrip('\r\n')
+            if len(value) < 32 or '\n' in value or '\r' in value:
+                status.configure(text='请输入一行密钥，至少 32 个字符。')
+                return
+            key = value
+            window.quit()
+
+        ttk.Button(content, text='粘贴', command=paste).grid(row=1, column=1, padx=(8, 0))
+        ttk.Button(content, text='取消', command=window.quit).grid(row=3, column=0, pady=(8, 0), sticky='e')
+        ttk.Button(content, text='启动', command=confirm).grid(row=3, column=1, padx=(8, 0), pady=(8, 0))
+        window.bind('<Return>', confirm)
+        window.bind('<Escape>', lambda _event: window.quit())
+        window.protocol('WM_DELETE_WINDOW', window.quit)
+        field.focus_force()
+        window.mainloop()
+    finally:
+        window.destroy()
+    if not key:
+        raise RuntimeError('已取消启动。')
+    return key
+
+
 def launch(args: argparse.Namespace) -> int:
     binary_dir = ROOT if (ROOT / 'SelfHost.exe').is_file() else ROOT / 'bin' / 'windows-x64'
     accounts_exe = binary_dir / 'pocketbase.exe'
@@ -73,9 +136,7 @@ def launch(args: argparse.Namespace) -> int:
         if not env.get('CU_BROWSER_LOGIN_WEBSITE'):
             env['CU_BROWSER_LOGIN_WEBSITE'] = DEFAULT_WEBSITE
         if not env.get('CU_BROWSER_LOGIN_KEY'):
-            if not sys.stdin.isatty():
-                raise RuntimeError('请在启动环境中配置 CU_BROWSER_LOGIN_KEY。')
-            env['CU_BROWSER_LOGIN_KEY'] = getpass.getpass('请输入 Railway 的 GAME_LOGIN_KEY（输入不显示）：')
+            env['CU_BROWSER_LOGIN_KEY'] = prompt_website_key()
         if len(env['CU_BROWSER_LOGIN_KEY']) < 32:
             raise RuntimeError('网页登录密钥至少需要 32 个字符。')
         env['CU_RELAY_AUTH'] = 'account'

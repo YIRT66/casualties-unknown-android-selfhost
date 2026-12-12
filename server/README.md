@@ -7,7 +7,7 @@
 1. 在当前游戏服务的 CMD 窗口按 Ctrl+C，等联机服务和 PocketBase 都停止。保留 Cloudflare 隧道窗口，避免临时公网地址变化。
 2. 将原目录备份到其他位置，至少保留 `pb_data`、`pb_hooks`、`pb_migrations`、`SelfHost.dll` 及原有启动脚本和配置。备份不要发给其他玩家。
 3. 把升级包解压到包含 `SelfHost.exe`、`pocketbase.exe` 的目录，合并同名文件夹并覆盖对应文件。如果是源代码目录结构，则把 DLL 放到 `bin\windows-x64`，钩子与迁移放在 `start_server.py` 所在目录下。压缩包里不包含账号数据和密钥。
-4. 双击 `Start-Web-Login.cmd`，或者在主服目录的 CMD 中运行下面的命令。已有的 `CU_BROWSER_LOGIN_WEBSITE` 和 `CU_BROWSER_LOGIN_KEY` 会继续使用。若提示输入密钥，请在服务器窗口输入 Railway 的 `GAME_LOGIN_KEY`。默认网站是 `https://universal-api-production-fde6f480.up.railway.app`。
+4. 在资源管理器里双击 `Start-Web-Login.cmd`。已有的 `CU_BROWSER_LOGIN_WEBSITE` 和 `CU_BROWSER_LOGIN_KEY` 会继续使用。若弹出「启动游戏主服」，在窗口里粘贴 Railway 的 `GAME_LOGIN_KEY`，然后点「启动」。可以用 Ctrl+V 或「粘贴」按钮。默认网站是 `https://universal-api-production-fde6f480.up.railway.app`。如果习惯用 CMD，可以在主服目录运行下面的命令。
 
 ```cmd
 python start_server.py --http-listen http://127.0.0.1:8080 --udp-bind 0.0.0.0 --udp-port 7777 --website-login
