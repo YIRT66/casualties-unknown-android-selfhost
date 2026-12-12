@@ -6,7 +6,10 @@ from zipfile import ZipFile
 
 from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_CODE
 from unicorn.arm64_const import (UC_ARM64_REG_SP as SP, UC_ARM64_REG_X0 as X0, UC_ARM64_REG_X1 as X1,
-                                 UC_ARM64_REG_S0 as S0, UC_ARM64_REG_X21 as X21,
+                                 UC_ARM64_REG_S0 as S0, UC_ARM64_REG_S1 as S1, UC_ARM64_REG_S8 as S8,
+                                 UC_ARM64_REG_S10 as S10, UC_ARM64_REG_S11 as S11, UC_ARM64_REG_S12 as S12,
+                                 UC_ARM64_REG_X8 as X8, UC_ARM64_REG_X9 as X9, UC_ARM64_REG_X21 as X21,
+                                 UC_ARM64_REG_X26 as X26,
                                  UC_ARM64_REG_X19 as X19, UC_ARM64_REG_X22 as X22, UC_ARM64_REG_X23 as X23,
                                  UC_ARM64_REG_X25 as X25,
                                  UC_ARM64_REG_X29 as X29, UC_ARM64_REG_LR as LR, UC_ARM64_REG_PC as PC)
@@ -199,6 +202,84 @@ def check_multiplayer(code):
     assert any(kind == 1 and flags == 6 and va + memory == PLAYBACK_POINTER + 8
                for kind, flags, _, va, _, _, memory, _ in segments)
 
+    def float_bits(value):
+        return struct.unpack("<I", struct.pack("<f", value))[0]
+
+    for animal in (False, True):
+        for remote in (False, True):
+            start = 0x19fbc08 if animal else 0x19fbe24
+            stop = (0x19fbc54 if remote else 0x19fbc0c) if animal else 0x19fbe28
+            cpu = fixture(start, TEXT_END, 0x1b47350)
+            cpu.reg_write(X19, 0x10000)
+            cpu.reg_write(X9 if animal else X8, 0x10100)
+            cpu.reg_write(X26, 0x10200)
+            cpu.reg_write(S0, float_bits(50))
+            cpu.reg_write(S1, float_bits(60))
+            cpu.reg_write(S8, float_bits(0.5))
+            put(cpu, 0x10030, "f", 120)
+            put(cpu, 0x10128, "f", 110)
+            reported = []
+
+            def damage(vm, pc, size, _):
+                assert vm.reg_read(X0) == 0x10100
+                reported.append(vm.reg_read(S0))
+                vm.reg_write(X0, int(remote))
+                vm.reg_write(PC, vm.reg_read(LR))
+
+            cpu.hook_add(UC_HOOK_CODE, damage, begin=0x1b47350, end=0x1b47350)
+            cpu.emu_start(start, stop, count=100)
+            assert reported == [float_bits(60)]
+            assert struct.unpack("<f", cpu.mem_read(0x10128, 4))[0] == (110 if remote else 50)
+            assert cpu.reg_read(PC) == stop and cpu.reg_read(SP) == 0x13100
+
+    for damage, impulse, accepted in ((5, 0, True), (0, 1, True), (0, 0, False), (-1, 1, False)):
+        start = 0x1b473ec
+        stop = 0x1b473f8 if accepted else 0x1b47474
+        cpu = fixture(start, stop, TEXT_END)
+        cpu.reg_write(S12, float_bits(damage))
+        cpu.reg_write(S10, float_bits(impulse))
+        cpu.reg_write(S11, 0)
+        cpu.emu_start(start, stop, count=40)
+        assert cpu.reg_read(PC) == stop
+
+    for name, expected in (("thornbackelder", 0x360452c), ("supplycrate", 0x36045d8)):
+        cpu = fixture(0x1b47c84, TEXT_END, 0x360452c, 0x36045d8)
+        cpu.reg_write(X0, 0x11000)
+        cpu.reg_write(X1, 1)
+        put(cpu, 0x13128, "Q", 0x10100)
+        put(cpu, 0x10128, "Q", 0x10200)
+        put(cpu, 0x10210, "I", len(name))
+        cpu.mem_write(0x10214, name.encode("utf-16le"))
+        cpu.emu_start(0x1b47c84, expected, count=85)
+        assert cpu.reg_read(PC) == expected
+        assert cpu.reg_read(X0) == 0x11000 and cpu.reg_read(X1) == 1
+
+    for holder, container in ((0, 0), (2, 0), (0, 15)):
+        start = 0x1b4571c
+        stop = 0x1b456e0 if holder or container else 0x1b45720
+        cpu = fixture(start, stop, TEXT_END)
+        cpu.reg_write(X21, 0x10100)
+        put(cpu, 0x10160, "B", holder)
+        put(cpu, 0x1016c, "I", container)
+        cpu.emu_start(start, stop, count=40)
+        assert cpu.reg_read(PC) == stop
+
+    for remote in (False, True):
+        start = 0x19821ac
+        stop = 0x13400 if remote else 0x19821b0
+        cpu = fixture(start, TEXT_END, 0x1b477c8)
+        cpu.reg_write(X0, 0x10000)
+
+        def owner(vm, pc, size, _):
+            assert vm.reg_read(X0) == 0x10000
+            vm.reg_write(X0, int(remote))
+            vm.reg_write(PC, vm.reg_read(LR))
+
+        cpu.hook_add(UC_HOOK_CODE, owner, begin=0x1b477c8, end=0x1b477c8)
+        cpu.emu_start(start, stop, count=40)
+        assert cpu.reg_read(PC) == stop
+        assert cpu.mem_read(0x1008d, 1) == bytes([int(remote)])
+
 
 if __name__ == "__main__":
     with ZipFile(sys.argv[1]) as apk:
@@ -224,4 +305,4 @@ if __name__ == "__main__":
         check_display_name(code, name, valid)
     print("9 项房间标题和玩家名单显示测试通过")
     check_multiplayer(code)
-    print("商人掉落、重力袋空电池槽及联机电量分支通过")
+    print("商人掉落、重力袋电量、房客枪击和长老冲力分支通过")

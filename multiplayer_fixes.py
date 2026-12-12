@@ -1,5 +1,6 @@
 """已固定版本的 ARM64 联机补丁。地址为原始 ELF 虚拟地址。"""
 import struct
+from combat_fixes import add_combat_fixes
 
 
 TEXT_END = 0x37EB510
@@ -350,6 +351,7 @@ def fix_multiplayer(binary, assembler, emit):
         b 0x1a83308
     """)
 
+    add_combat_fixes(add, emit, TEXT_END)
     tail = bytearray()
     for address, machine in blocks:
         tail.extend(bytes(address - TEXT_END - len(tail)))
