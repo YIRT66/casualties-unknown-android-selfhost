@@ -29,7 +29,7 @@ UNITY = "assets/bin/Data/data.unity3d"
 LIB = "lib/arm64-v8a/libil2cpp.so"
 LOCALES = "assets/cu-language/"
 PACKAGE = "com.Orsoniks.CasualtiesUnknown.webpreview"
-VERSION = 11
+VERSION = 12
 
 
 def version_manifest(raw):
@@ -55,7 +55,7 @@ def version_manifest(raw):
                     old = "6.6.0".encode("utf-16le")
                     if data.count(old) != 1:
                         raise ValueError("版本名不匹配")
-                    return bytes(data.replace(old, "6.6.2".encode("utf-16le")))
+                    return bytes(data.replace(old, "6.6.3".encode("utf-16le")))
             break
         pos += length
     raise ValueError("无法定位 versionCode")

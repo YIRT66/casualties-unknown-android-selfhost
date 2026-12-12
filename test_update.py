@@ -105,6 +105,32 @@ def check_name_character(code, start, accept, reject, character, expected):
     assert cpu.reg_read(X1) == ord(character) and cpu.reg_read(SP) == 0x10800
 
 
+def check_display_name(code, name, expected):
+    cpu = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
+    for page in (0x1ab7000, 0x1acd000, 0x178d000):
+        cpu.mem_map(page, 4096)
+        cpu.mem_write(page, code[page-0x4000:page-0x3000])
+    cpu.mem_map(0x10000, 4096)
+    text_object = 0x10000
+    frame = 0x10800
+    end = 0x10e00
+    text = name.encode("utf-16le")
+    cpu.mem_write(text_object + 0x10, struct.pack("<I", len(text) // 2) + text)
+    cpu.reg_write(SP, frame)
+    cpu.reg_write(LR, end)
+    cpu.reg_write(X0, text_object)
+
+    def fallback(vm, pc, size, _):
+        assert vm.mem_read(vm.reg_read(X0), 7) == b"Player\x00"
+        vm.reg_write(X0, 0)
+        vm.reg_write(PC, vm.reg_read(LR))
+
+    cpu.hook_add(UC_HOOK_CODE, fallback, begin=0x178da80, end=0x178da80)
+    cpu.emu_start(0x1ab7b60, end, count=500)
+    assert cpu.reg_read(PC) == end and cpu.reg_read(SP) == frame
+    assert cpu.reg_read(X0) == (text_object if expected else 0), repr(name)
+
+
 if __name__ == "__main__":
     with ZipFile(sys.argv[1]) as apk:
         code = fix_game(apk.read("lib/arm64-v8a/libil2cpp.so"))
@@ -124,3 +150,7 @@ if __name__ == "__main__":
                          ("<", False), (">", False), ("\n", False), ("\u200f", False)]:
             check_name_character(code, start, accept, reject, c, valid)
     print("18 项 Unicode 名称校验测试通过")
+    for name, valid in [("棍母", True), ("棍母的房间", True), ("Alice", True), ("小明 A", True),
+                        ("𠀀𠮷", True), ("", True), ("x\t", False), ("x\x7f", False), ("x\x85", False)]:
+        check_display_name(code, name, valid)
+    print("9 项房间标题和玩家名单显示测试通过")

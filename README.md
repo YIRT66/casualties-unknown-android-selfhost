@@ -1,10 +1,10 @@
 # 未知伤亡 Android 自建联机版
 
-当前更新为 6.6.2（版本号 11）。主分支仅提交源码和翻译，安装包、签名密钥、运行数据留在本地。联机通过自己的 Universal API 网站和 Windows 主服完成，客户端只信任系统证书。保留原 Activity 类名以兼容旧包清单和游戏入口。
+当前更新为 6.6.3（版本号 12）。主分支仅提交源码和翻译，安装包、签名密钥、运行数据留在本地。联机通过自己的 Universal API 网站和 Windows 主服完成，客户端只信任系统证书。保留原 Activity 类名以兼容旧包清单和游戏入口。
 
 ## 覆盖安装
 
-适用于包名 `com.Orsoniks.CasualtiesUnknown.webpreview`、版本号 9 或 10、证书 SHA-256 为 `ed239a490ad44aee49ae3e95f39c65a3165b4c5047910ad7fe20eed8c23f9460` 的 ARM64 安装包。直接打开新 APK 安装更新，保留已有数据和语言选择。遇到签名冲突时先核对旧包，避免卸载丢失存档。
+适用于包名 `com.Orsoniks.CasualtiesUnknown.webpreview`、版本号 9 至 11、证书 SHA-256 为 `ed239a490ad44aee49ae3e95f39c65a3165b4c5047910ad7fe20eed8c23f9460` 的 ARM64 安装包。直接打开新 APK 安装更新，保留已有数据和语言选择。遇到签名冲突时先核对旧包，避免卸载丢失存档。
 
 ## 构建
 
@@ -13,7 +13,7 @@
 ```cmd
 python -m pip install -r requirements.txt
 python test_update.py ..\base.apk.1
-python build_update.py ..\base.apk.1 ..\Casualties-6.6.2-v11.apk --sdk E:\Android\Sdk --keystore C:\Keys\release.aes
+python build_update.py ..\base.apk.1 ..\Casualties-6.6.3-v12.apk --sdk E:\Android\Sdk --keystore C:\Keys\release.aes
 ```
 
 按提示输入本地签名密码。可使用此版本对应的 AES 导出文件或同一签名的单密钥 PKCS#12。构建会核对基包、版本、资源、字形、压缩包、对齐和签名。模拟测试使用桩函数，仍应分别用房主和房客检查以下行为。
@@ -21,7 +21,7 @@ python build_update.py ..\base.apk.1 ..\Casualties-6.6.2-v11.apk --sdk E:\Androi
 - 房主触发洞穴蜱虫后，房客能看到它们。再测中途加入和跨层。
 - 房客制作单件和多件物品，材料只扣一次。成品创建失败时不扣材料。
 - 两个中文选项都能显示触控、手柄、界面、画质、皮肤和存档设置，检查长文本和中文昵称。
-- 网站修改显示名后，游戏在前台约每 10 秒刷新。需配套的主服和网站接口。断网时保留原名称，恢复后自动重试。
+- 中文显示名会用在玩家名单和默认房间标题。网站修改显示名后，游戏在前台约每 10 秒刷新。需配套的主服和网站接口。断网时保留原名称，恢复后自动重试。
 
 ## 验证「加入游戏」按钮
 

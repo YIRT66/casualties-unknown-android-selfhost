@@ -85,6 +85,17 @@ def fix_game(original: bytes) -> bytes:
     """, 0x1ACD4E0)
     emit(0x1ACD4E0, "add sp, sp, #0x800; b 0x1accc40", 0x1ACD4F8)
 
+    # 6.6.0 移植包另外有一处界面过滤，任意非 ASCII 字符都把整名换成 Player。
+    # 房间标题、名单和局内姓名共用它。保留对 0x00–0x1f、0x7f–0x9f 的拒绝，
+    # 其余 Unicode 字符原样返回，上游仍校验显示名和长度。
+    emit(0x1AB7B7C, "b.hi 0x1acd4e8")
+    emit(0x1ACD4E8, """
+        sub w10, w10, #0x80
+        tst w10, #0xffff0000
+        b.ne 0x1ab7b8c
+        b 0x1ab7b80
+    """, 0x1ACD4F8)
+
     # 用生成时 Resources.Load 的原资源名注册洞穴蜱虫。ServerAutoRegister
     # 自带主机权限、重复注册和资源可解析性检查，沿用现有联机对象同步。
     emit(0x19845AC, "b 0x1acd520")
