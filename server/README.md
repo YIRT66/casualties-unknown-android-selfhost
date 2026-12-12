@@ -1,5 +1,7 @@
 # Windows 自建联机主服升级
 
+6.6.8 的在线玩家统计同样只需更新 `SelfHost.dll`。沿用现有账号库和主服启动方式。安卓客户端登录后向 `POST /api/game-presence` 上报版本与游戏状态，主服结合实际 UDP 中继房间验证账号并转交网站。管理员登录网站后打开「游戏运营」即可查看。
+
 6.6.6 的运行诊断只需更新 `SelfHost.dll`。沿用当前启动方式。主服通过 `POST /api/game-diagnostics` 接收已登录游戏客户端的诊断记录，再用网页登录密钥派生的独立写入凭证转交 Universal API。手机本地保存、查看和导出无需更新主服。网站查询和 GPTDot 接入见 [诊断接口说明](https://github.com/YIRT66/universal-api/blob/main/docs/game-diagnostics.md)。
 
 已安装 6.6.3 配套主服时，6.6.4 的自定义歌曲分享只需更新 `SelfHost.dll`。停止主服并备份原 DLL，替换后使用原来的启动方式。音频接口沿用账号 HTTPS 地址和现有游戏会话。房主开启「同步 MP3 播放」后，主服仅向同室玩家提供临时音频下载。

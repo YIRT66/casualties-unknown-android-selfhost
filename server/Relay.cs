@@ -13,6 +13,7 @@ sealed class Relay(AndroidProof proof, IConfiguration config, ILogger<Relay> log
     private LobbyListing[] listings = [];
     private HashSet<string> online = new(StringComparer.Ordinal);
     private Dictionary<string, string> playerRooms = new(StringComparer.Ordinal);
+    private Dictionary<string, string> playerModes = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> pendingNames = new(StringComparer.Ordinal);
 
     internal void UpdateName(string id, string name)
@@ -44,6 +45,7 @@ sealed class Relay(AndroidProof proof, IConfiguration config, ILogger<Relay> log
     internal bool IsOnline(string id) => Volatile.Read(ref online).Contains(id);
     internal bool IsInRoom(string accountId, string roomId) =>
         Volatile.Read(ref playerRooms).TryGetValue(accountId, out var currentRoom) && currentRoom == roomId;
+    internal string PresenceMode(string accountId) => Volatile.Read(ref playerModes).GetValueOrDefault(accountId, "solo");
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
@@ -242,6 +244,8 @@ sealed class Relay(AndroidProof proof, IConfiguration config, ILogger<Relay> log
         Volatile.Write(ref online, members.Values.Select(member => member.User.Id).ToHashSet(StringComparer.Ordinal));
         Volatile.Write(ref playerRooms, members.Values.ToDictionary(member => member.User.Id, member => member.Room.Id,
             StringComparer.Ordinal));
+        Volatile.Write(ref playerModes, members.Values.ToDictionary(member => member.User.Id,
+            member => member.Slot == 1 ? "host" : "guest", StringComparer.Ordinal));
     }
 
     private static void SendRoster(Lobby lobby)

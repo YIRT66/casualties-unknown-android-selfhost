@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Caching.Memory;
 
 sealed record GameAccount(string Id, string Username, string TokenDigest, Guid? WebsiteId = null);
-sealed record BrowserLoginRequest(string RequestId, string Verifier);
+sealed record BrowserLoginRequest(string RequestId, string Verifier, string? Version = null);
 
 sealed class AccountApi(IHttpClientFactory clients, IConfiguration config, IMemoryCache profiles)
 {
@@ -55,7 +55,11 @@ sealed class AccountApi(IHttpClientFactory clients, IConfiguration config, IMemo
         var website = new Uri(config["CU_BROWSER_LOGIN_WEBSITE"]!);
         using var redeem = new HttpRequestMessage(HttpMethod.Post, new Uri(website, "/api/v1/auth/game/redeem"));
         redeem.Headers.Add("X-Game-Login-Key", browserKey);
-        redeem.Content = JsonContent.Create(request);
+        var version = request.Version is { Length: <= 24 } reported && GamePresence.GameVersion().IsMatch(reported)
+            ? reported : null;
+        redeem.Content = version is null
+            ? JsonContent.Create(new { request.RequestId, request.Verifier })
+            : JsonContent.Create(new { request.RequestId, request.Verifier, version });
         try
         {
             using var grant = await clients.CreateClient("web-login").SendAsync(redeem, cancellation);

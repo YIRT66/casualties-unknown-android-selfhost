@@ -122,12 +122,14 @@ try
             options.AddPolicy("write", _ => RateLimitPartition.GetNoLimiter(0));
             options.AddPolicy("profile", _ => RateLimitPartition.GetNoLimiter(0));
             options.AddPolicy("diagnostics", _ => RateLimitPartition.GetNoLimiter(0));
+            options.AddPolicy("presence", _ => RateLimitPartition.GetNoLimiter(0));
         });
         await using var app = web.Build();
         app.UseForwardedHeaders(new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedProto });
         app.UseRateLimiter();
         RoomMusic.Map(app);
         GameDiagnostics.Map(app, config["CU_BROWSER_LOGIN_WEBSITE"]!, key);
+        GamePresence.Map(app, config["CU_BROWSER_LOGIN_WEBSITE"]!, key);
         await app.StartAsync();
         using var music = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         async Task<HttpStatusCode> SendDiagnostics(string payload, string? token, bool https = true)
@@ -145,6 +147,20 @@ try
             await SendDiagnostics("{\"version\":\"6.6.6\"}", guestToken) != HttpStatusCode.NoContent ||
             site.DiagnosticBatches != 1)
             throw new Exception("运行诊断的身份验证或转发错误");
+        var presenceSession = Guid.NewGuid();
+        async Task<HttpStatusCode> SendPresence(string? token)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/game-presence")
+                { Content = JsonContent.Create(new { version = "6.6.8", session = presenceSession, seq = 1, state = "playing" }) };
+            request.Headers.Add("X-Forwarded-Proto", "https");
+            if (token is not null) request.Headers.TryAddWithoutValidation("Authorization", token);
+            using var response = await music.SendAsync(request);
+            return response.StatusCode;
+        }
+        if (await SendPresence(null) != HttpStatusCode.Unauthorized ||
+            await SendPresence(auth.Session.GetProperty("token").GetString()) != HttpStatusCode.NoContent ||
+            site.LastNetwork != "host")
+            throw new Exception("玩家状态转发或主服身份校验错误");
         var path = $"/api/room-music/{room}/{new string('a', 32)}/wav";
         var wave = "RIFF\0\0\0\0WAVEfmt "u8.ToArray();
         using (var request = new HttpRequestMessage(HttpMethod.Put, path) { Content = new ByteArrayContent(wave) })
@@ -222,9 +238,22 @@ sealed class Website(Guid subject, string key) : HttpMessageHandler, IHttpClient
     private readonly Guid expected = subject;
     public Guid ReplyId { get; set; } = subject;
     public int DiagnosticBatches { get; private set; }
+    public string? LastNetwork { get; private set; }
     public HttpClient CreateClient(string name) => name == "web-login" ? new HttpClient(this, false) : new HttpClient();
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
     {
+        if (request.RequestUri!.AbsolutePath == "/api/v1/game-presence/heartbeat")
+        {
+            var writeKey = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key),
+                "cu.game-presence.v1"u8)).ToLowerInvariant();
+            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancel);
+            if (request.Headers.Authorization?.ToString() != "Bearer " + writeKey ||
+                body.GetProperty("userId").GetGuid() != expected ||
+                body.GetProperty("version").GetString() != "6.6.8")
+                throw new Exception("网站收到未绑定账号的玩家状态");
+            LastNetwork = body.GetProperty("network").GetString();
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
         if (request.RequestUri!.AbsolutePath == "/api/v1/game-diagnostics/ingest")
         {
             var writeKey = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key),

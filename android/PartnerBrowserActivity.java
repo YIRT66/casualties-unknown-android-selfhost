@@ -431,7 +431,7 @@ public final class PartnerBrowserActivity extends Activity {
         new Thread(() -> {
             try {
                 JSONObject session = post(origin + "/api/browser-login/exchange",
-                        new JSONObject().put("requestId", id).put("verifier", secret));
+                        new JSONObject().put("requestId", id).put("verifier", secret).put("version", GamePresence.version()));
                 JSONObject record = session.getJSONObject("record");
                 String account = record.getString("id");
                 String displayName = session.optString("displayName", "");

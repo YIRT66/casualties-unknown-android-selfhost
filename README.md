@@ -1,10 +1,10 @@
 # 未知伤亡 Android 自建联机版
 
-当前更新为 6.6.7（版本号 16）。主分支仅提交源码和翻译，安装包、签名密钥、运行数据留在本地。联机通过自己的 Universal API 网站和 Windows 主服完成，客户端只信任系统证书。保留原 Activity 类名以兼容旧包清单和游戏入口。
+当前更新为 6.6.8（版本号 17）。主分支仅提交源码和翻译，安装包、签名密钥、运行数据留在本地。联机通过自己的 Universal API 网站和 Windows 主服完成，客户端只信任系统证书。保留原 Activity 类名以兼容旧包清单和游戏入口。
 
 ## 覆盖安装
 
-适用于包名 `com.Orsoniks.CasualtiesUnknown.webpreview`、版本号 9 至 15、证书 SHA-256 为 `ed239a490ad44aee49ae3e95f39c65a3165b4c5047910ad7fe20eed8c23f9460` 的 ARM64 安装包。直接打开新 APK 安装更新，保留已有数据和语言选择。遇到签名冲突时先核对旧包，避免卸载丢失存档。
+适用于包名 `com.Orsoniks.CasualtiesUnknown.webpreview`、版本号 9 至 16、证书 SHA-256 为 `ed239a490ad44aee49ae3e95f39c65a3165b4c5047910ad7fe20eed8c23f9460` 的 ARM64 安装包。直接打开新 APK 安装更新，保留已有数据和语言选择。遇到签名冲突时先核对旧包，避免卸载丢失存档。
 
 ## 构建
 
@@ -13,7 +13,7 @@
 ```cmd
 python -m pip install -r requirements.txt
 python test_update.py ..\base.apk.1
-python build_update.py ..\base.apk.1 ..\Casualties-6.6.7-v16.apk --sdk E:\Android\Sdk --keystore C:\Keys\release.aes
+python build_update.py ..\base.apk.1 ..\Casualties-6.6.8-v17.apk --sdk E:\Android\Sdk --keystore C:\Keys\release.aes
 ```
 
 按提示输入本地签名密码。可使用此版本对应的 AES 导出文件或同一签名的单密钥 PKCS#12。构建会核对基包、版本、资源、字形、压缩包、对齐和签名。模拟测试使用桩函数，仍应分别用房主和房客检查以下行为。
@@ -29,6 +29,8 @@ python build_update.py ..\base.apk.1 ..\Casualties-6.6.7-v16.apk --sdk E:\Androi
 - 语音需要安卓麦克风权限和个人联机设置中的「开启语音聊天」。房主开启房间语音，进入地图后长按聊天或终端图标通话。支持应用快捷方式的启动器可长按游戏图标进入「麦克风权限」。
 
 ## 运行诊断
+
+6.6.8 启动时显示朱翎署名和 QQ 群号。游戏登录后每 30 秒向主服上报客户端版本和当前状态。网站管理员可查看在线名单、最近登录和版本分布。进程停止报告状态 90 秒后，网站显示离线。
 
 游戏默认在本地保存并自动上传运行诊断。长按游戏图标或打开「主服设置」进入「运行诊断」，可以更改模式。日志记录游戏版本、异常类型和调用位置、帧率、卡顿、内存与联机状态。闪退后重新打开游戏，诊断会优先补传系统退出原因、可恢复的调用栈和退出前两分钟内的长老、物品渲染与联机入场事件。上传只提交筛选后的字段。
 

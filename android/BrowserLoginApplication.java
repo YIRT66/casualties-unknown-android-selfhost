@@ -1,7 +1,10 @@
 package com.casualtiesport.selfhost;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Application;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ShortcutInfo;
@@ -9,6 +12,7 @@ import android.content.pm.ShortcutManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
+import android.widget.Toast;
 import java.io.DataInputStream;
 import java.io.EOFException;
 import java.io.File;
@@ -26,6 +30,7 @@ public final class BrowserLoginApplication extends Application implements Applic
     @Override
     public void onCreate() {
         super.onCreate();
+        GamePresence.initialize(this);
         GameDiagnostics.initialize(this);
         try {
             RoomMusic.initialize(this);
@@ -114,6 +119,7 @@ public final class BrowserLoginApplication extends Application implements Applic
     @Override
     public void onActivityResumed(Activity activity) {
         if (!isGame(activity)) return;
+        GamePresence.setForeground(true);
         GameDiagnostics.setGameForeground(true);
         boolean editable = PartnerBrowserActivity.hasEditableGameOrigin(this);
         if (editable) profile.start(this);
@@ -148,7 +154,23 @@ public final class BrowserLoginApplication extends Application implements Applic
                 }
             }
         }
-        if (editable && PartnerBrowserActivity.gameOrigin(activity) == null) activity.startActivity(settings);
+        AlertDialog notice = new AlertDialog.Builder(activity)
+                .setTitle("版本公告")
+                .setMessage(android.text.Html.fromHtml("本改版由 <b>朱翎</b> 制作。<br><br>获取后续版本请加入 QQ 群 <b>1137267117</b>。<br><br>登录后，主服会记录账号的登录时间、在线状态和游戏版本。"))
+                .setPositiveButton("进入游戏", null)
+                .setNeutralButton("复制群号", (window, choice) -> {
+                    ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(ClipData.newPlainText("QQ群", "1137267117"));
+                        Toast.makeText(activity, "已复制 QQ 群号", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .create();
+        notice.setOnDismissListener(window -> {
+            if (editable && PartnerBrowserActivity.gameOrigin(activity) == null && !activity.isFinishing())
+                activity.startActivity(settings);
+        });
+        notice.show();
     }
 
     @Override public void onActivityCreated(Activity activity, Bundle state) {}
@@ -157,6 +179,7 @@ public final class BrowserLoginApplication extends Application implements Applic
 
     @Override public void onActivityPaused(Activity activity) {
         if (isGame(activity)) {
+            GamePresence.setForeground(false);
             GameDiagnostics.setGameForeground(false);
             profile.stop();
         }

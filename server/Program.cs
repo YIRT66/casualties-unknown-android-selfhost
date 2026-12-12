@@ -41,6 +41,9 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("diagnostics", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress ?? IPAddress.None,
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("presence", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress ?? IPAddress.None,
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 180, Window = TimeSpan.FromMinutes(1) }));
 });
 
 var app = builder.Build();
@@ -61,6 +64,7 @@ app.MapGet("/api/lobbies", async (HttpContext context, AccountApi accounts, Rela
 if (browserLogin)
 {
     GameDiagnostics.Map(app, browserLoginSite, browserLoginKey);
+    GamePresence.Map(app, browserLoginSite, browserLoginKey);
     app.MapPost("/api/browser-login/profile", async (HttpContext context, AccountApi accounts, Relay relay) =>
     {
         context.Response.Headers.CacheControl = "no-store";

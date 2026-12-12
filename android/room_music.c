@@ -19,6 +19,8 @@ static jclass bridge;
 static jmethodID upload, download, result, cancel;
 static jclass diagnostics;
 static jmethodID record_sample;
+static jclass presence;
+static jmethodID record_world;
 static atomic_uint sample_control;
 static atomic_int breadcrumb_file = -1;
 static atomic_flag breadcrumb_write = ATOMIC_FLAG_INIT;
@@ -381,6 +383,26 @@ static void tick_diagnostics(void) {
     frames = hitches = 0;
 }
 
+static void tick_presence(void) {
+    static time_t last;
+    static bool was_playing;
+    if (record_world == NULL) return;
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0 || now.tv_sec == last) return;
+    last = now.tv_sec;
+    // 沿用 Item.OnWillRenderObject 中获取当前世界的静态字段。
+    void **type_slot = FIELD((void *)unity, 0x39b5fb8, void **);
+    void *klass = type_slot == NULL ? NULL : *type_slot;
+    void *fields = klass == NULL || ((uintptr_t)klass & 1u) ? NULL : FIELD(klass, 0xb8, void *);
+    void *world = fields == NULL ? NULL : FIELD(fields, 8, void *);
+    bool playing = world != NULL && GAME(0x19d7064, bool (*)(void *, void *))(world, NULL);
+    if (playing == was_playing) return;
+    JNIEnv *env = environment();
+    if (env == NULL) return;
+    (*env)->CallStaticVoidMethod(env, presence, record_world, (jboolean)playing);
+    if (!jni_error(env)) was_playing = playing;
+}
+
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *java_vm, void *reserved) {
     (void)reserved;
     vm = java_vm;
@@ -402,6 +424,13 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *java_vm, void *reserved) {
             record_sample = (*env)->GetStaticMethodID(env, diagnostics, "recordSample", "(IIIIIII)V");
     }
     jni_error(env);
+    jclass local_presence = (*env)->FindClass(env, "com/casualtiesport/selfhost/GamePresence");
+    if (local_presence != NULL) {
+        presence = (*env)->NewGlobalRef(env, local_presence);
+        if (presence != NULL)
+            record_world = (*env)->GetStaticMethodID(env, presence, "recordWorld", "(Z)V");
+    }
+    jni_error(env);
     return JNI_VERSION_1_6;
 }
 
@@ -417,6 +446,7 @@ uintptr_t cu_playback(void *first, void *second, void *third, uintptr_t game_bas
             GAME(0x1a827e8, void (*)(void *))(NULL);
             tick_music();
             tick_diagnostics();
+            tick_presence();
             break;
         default:
             if (operation >= 4 && operation <= 9) record_breadcrumb(operation, first);
