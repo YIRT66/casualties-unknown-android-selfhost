@@ -23,6 +23,8 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.ScrollView;
+import android.widget.Toast;
 import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.InputStream;
@@ -39,6 +41,8 @@ import javax.net.ssl.HttpsURLConnection;
 public final class PartnerBrowserActivity extends Activity {
     static final String EDIT_ORIGIN = "cu_edit_game_origin";
     static final String OPEN_MIC_SETTINGS = "com.casualtiesport.selfhost.MIC_SETTINGS";
+    static final String OPEN_DIAGNOSTICS = "com.casualtiesport.selfhost.DIAGNOSTICS";
+    private static final int EXPORT_DIAGNOSTICS = 420;
     private static final String WEBSITE_HOST = "universal-api-production-fde6f480.up.railway.app";
     private static final String SITE = "https://" + WEBSITE_HOST;
     private static final String RETURN_PATH = "/api/v1/auth/game/return";
@@ -61,6 +65,10 @@ public final class PartnerBrowserActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (OPEN_DIAGNOSTICS.equals(getIntent().getAction())) {
+            showDiagnostics();
+            return;
+        }
         if (OPEN_MIC_SETTINGS.equals(getIntent().getAction())) {
             startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.fromParts("package", getPackageName(), null)));
@@ -181,6 +189,64 @@ public final class PartnerBrowserActivity extends Activity {
         }
     }
 
+    private void showDiagnostics() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        int padding = (int) (16 * getResources().getDisplayMetrics().density);
+        layout.setPadding(padding, padding, padding, padding);
+        TextView description = new TextView(this);
+        description.setText("游戏默认自动保存和提交诊断。发生闪退时，重新打开游戏并连接主服即可补传。手机保留最近 7 天、最多 5000 条，可在下面查看或导出。");
+        layout.addView(description);
+        android.widget.RadioGroup choices = new android.widget.RadioGroup(this);
+        String[] labels = { "关闭", "仅保存到手机", "保存到手机并自动上传" };
+        for (int i = 0; i < labels.length; i++) {
+            android.widget.RadioButton choice = new android.widget.RadioButton(this);
+            choice.setId(i + 1);
+            choice.setText(labels[i]);
+            choices.addView(choice);
+        }
+        choices.check(GameDiagnostics.mode() + 1);
+        layout.addView(choices);
+        Button preview = new Button(this);
+        preview.setText("查看本地日志");
+        preview.setOnClickListener(view -> GameDiagnostics.preview(lines -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            TextView text = new TextView(this);
+            text.setPadding(padding, padding, padding, padding);
+            text.setTextIsSelectable(true);
+            text.setText(lines);
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(text);
+            new AlertDialog.Builder(this).setTitle("最近的运行记录").setView(scroll)
+                    .setPositiveButton("关闭", null).show();
+        })));
+        layout.addView(preview);
+        Button export = new Button(this);
+        export.setText("导出本地日志");
+        export.setOnClickListener(view -> startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("application/x-ndjson")
+                .putExtra(Intent.EXTRA_TITLE, "游戏运行日志.jsonl"), EXPORT_DIAGNOSTICS));
+        layout.addView(export);
+        setContentView(layout);
+        Button save = new Button(this);
+        save.setText("保存并返回游戏");
+        save.setOnClickListener(view -> {
+            GameDiagnostics.setMode(choices.getCheckedRadioButtonId() - 1);
+            finish();
+        });
+        layout.addView(save);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != EXPORT_DIAGNOSTICS || resultCode != RESULT_OK || data == null || data.getData() == null)
+            return;
+        GameDiagnostics.export(data.getData(), (ok, count) -> runOnUiThread(() ->
+                Toast.makeText(this, ok ? "已导出 " + count + " 条运行记录" : "无法导出本地运行记录",
+                        Toast.LENGTH_SHORT).show()));
+    }
+
     static boolean hasEditableGameOrigin(Context context) {
         return gameOriginSetting(context) != null;
     }
@@ -267,6 +333,10 @@ public final class PartnerBrowserActivity extends Activity {
                 .setMessage("账号服务与 UDP 中继应指向同一套主服。UDP 地址留空会还原默认中继。")
                 .setView(fields)
                 .setNegativeButton("取消", (window, value) -> { if (web == null) closeLogin(); })
+                .setNeutralButton("运行诊断", (window, value) -> {
+                    startActivity(new Intent(this, PartnerBrowserActivity.class).setAction(OPEN_DIAGNOSTICS));
+                    if (web == null) finish();
+                })
                 .setPositiveButton("设置并登录", null)
                 .create();
         dialog.setOnCancelListener(window -> { if (web == null) closeLogin(); });
@@ -300,6 +370,7 @@ public final class PartnerBrowserActivity extends Activity {
                 input.setError("保存失败，请重试");
                 return;
             }
+            GameDiagnostics.originUpdated();
             dialog.dismiss();
             getIntent().removeExtra(EDIT_ORIGIN);
             closing = true;

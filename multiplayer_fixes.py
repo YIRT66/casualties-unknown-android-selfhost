@@ -352,6 +352,64 @@ def fix_multiplayer(binary, assembler, emit):
     """)
 
     add_combat_fixes(add, emit, TEXT_END)
+
+    # 原方法入口前写入限流的诊断记录。保留原方法的参数、返回地址和首条指令。
+    diagnostics = TEXT_END + 0xA80
+    for index, (address, first) in enumerate((
+        (0x1C48730, "stp x30, x21, [sp, #-0x20]!"),  # 长老启用
+        (0x1C48D8C, "sub sp, sp, #0x90"),             # 长老出现在画面
+        (0x189CFC0, "str d8, [sp, #-0x40]!"),         # 物品渲染
+        (0x1ABB990, "sub sp, sp, #0x60"),             # 请求中继连接
+        (0x1AC1C34, "sub sp, sp, #0x40"),             # 中继连接成功
+        (0x1ABC1A4, "str x30, [sp, #-0x20]!"),        # 请求加入地图
+    )):
+        stub = TEXT_END + 0x990 + index * 0x20
+        original, _ = assembler.asm(first, addr=address, as_bytes=True)
+        if binary[address - 0x4000:address - 0x3ffc] != original:
+            raise ValueError(f"诊断入口的原始指令不匹配 {address:x}")
+        emit(address, f"b {stub:#x}")
+        add(stub, f"""
+            mov w9, #{index + 4}
+            adr x10, original
+            b {diagnostics:#x}
+        original:
+            {first}
+            b {address + 4:#x}
+        """)
+    add(diagnostics, f"""
+        adrp x17, {PLAYBACK_POINTER & ~0xfff:#x}
+        ldr x16, [x17, #{PLAYBACK_POINTER & 0xfff}]
+        cbz x16, resume
+        stp x0, x1, [sp, #-0x60]!
+        stp x2, x3, [sp, #0x10]
+        stp x4, x5, [sp, #0x20]
+        stp x6, x7, [sp, #0x30]
+        stp x8, x10, [sp, #0x40]
+        str x30, [sp, #0x50]
+        adrp x3, #0
+        mov w4, w9
+        blr x16
+        ldr x30, [sp, #0x50]
+        ldp x8, x10, [sp, #0x40]
+        ldp x6, x7, [sp, #0x30]
+        ldp x4, x5, [sp, #0x20]
+        ldp x2, x3, [sp, #0x10]
+        ldp x0, x1, [sp], #0x60
+    resume:
+        br x10
+    """)
+
+    # 物品和长老在地图载入或销毁期间可能暂时缺少渲染组件。
+    # 这两处只处理本帧的绘制和可见性，组件未就绪时从原 epilogue 返回。
+    emit(0x189D1F8, "b 0x189d1e4")  # Item.OnWillRenderObject
+    emit(0x1C48F88, "b 0x1c48e14")  # ElderThornbackBehaviour.OnScreen
+    elder_render_return = TEXT_END + 0xAD0
+    emit(0x1C4967C, f"b {elder_render_return:#x}")
+    add(elder_render_return, """
+        ldp x20, x19, [sp, #0x10]
+        ldr x30, [sp], #0x20
+        ret
+    """)
     tail = bytearray()
     for address, machine in blocks:
         tail.extend(bytes(address - TEXT_END - len(tail)))

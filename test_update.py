@@ -280,6 +280,43 @@ def check_multiplayer(code):
         assert cpu.reg_read(PC) == stop
         assert cpu.mem_read(0x1008d, 1) == bytes([int(remote)])
 
+    for build, static, expected in ((0x10400, 0, 0x1b4ae38), (0x10400, 1, 0x1b4af0c), (0, 0, 0x1b4af0c)):
+        cpu = fixture(0x1b4ae34, TEXT_END, 0x17acde0, 0x1db74c4)
+        cpu.mem_map(0x39b6000, 4096)
+        put(cpu, 0x39b6848, "Q", 0x10100)
+        put(cpu, 0x10100, "Q", 0x10200)
+        put(cpu, 0x13178, "Q", 0x10300)
+        if build:
+            put(cpu, build + 0x83, "B", static)
+        cpu.reg_write(X0, 0)
+
+        def component(vm, pc, size, _):
+            if pc == 0x17acde0:
+                assert vm.reg_read(X0) == 0x10100
+            else:
+                assert vm.reg_read(X0) == 0x10300 and vm.reg_read(X1) == 0x10200
+                vm.reg_write(X0, build)
+            vm.reg_write(PC, vm.reg_read(LR))
+
+        for target in (0x17acde0, 0x1db74c4):
+            cpu.hook_add(UC_HOOK_CODE, component, begin=target, end=target)
+        cpu.emu_start(0x1b4ae34, expected, count=40)
+        assert cpu.reg_read(PC) == expected
+
+    for path, saved_lr, frame, result in (
+        (0x189d1f8, 0x10, 0x40, None),
+        (0x1c48f88, 0x70, 0x90, 0),
+        (0x1c4967c, 0, 0x20, None),
+    ):
+        cpu = fixture(path, TEXT_END)
+        put(cpu, 0x13100 + saved_lr, "Q", 0x13400)
+        cpu.reg_write(X0, 7)
+        cpu.emu_start(path, 0x13400, count=30)
+        assert cpu.reg_read(PC) == 0x13400
+        assert cpu.reg_read(SP) == 0x13100 + frame
+        if result is not None:
+            assert cpu.reg_read(X0) == result
+
 
 if __name__ == "__main__":
     with ZipFile(sys.argv[1]) as apk:
@@ -306,3 +343,4 @@ if __name__ == "__main__":
     print("9 项房间标题和玩家名单显示测试通过")
     check_multiplayer(code)
     print("商人掉落、重力袋电量、房客枪击和长老冲力分支通过")
+    print("联网物件的元数据指针和渲染空引用回退通过")

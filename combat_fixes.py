@@ -213,12 +213,13 @@ def add_combat_fixes(add, emit, text_end):
     add(steer_building, """
         tbnz w0, #0, steer
         adrp x0, #0x39b6000
-        add x0, x0, #0x848
+        ldr x0, [x0, #0x848]
         bl 0x17acde0
         ldr x0, [sp, #0x78]
         adrp x8, #0x39b6000
         ldr x8, [x8, #0x848]
         ldr x1, [x8]
+        cbz x1, snap
         bl 0x1db74c4
         cbz x0, snap
         ldrb w8, [x0, #0x83]

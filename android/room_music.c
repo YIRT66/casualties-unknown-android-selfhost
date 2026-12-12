@@ -1,6 +1,10 @@
 #include <jni.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdatomic.h>
+#include <fcntl.h>
+#include <time.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -13,6 +17,11 @@ typedef struct {
 static JavaVM *vm;
 static jclass bridge;
 static jmethodID upload, download, result, cancel;
+static jclass diagnostics;
+static jmethodID record_sample;
+static atomic_uint sample_control;
+static atomic_int breadcrumb_file = -1;
+static atomic_flag breadcrumb_write = ATOMIC_FLAG_INIT;
 static uintptr_t unity;
 static struct {
     uint32_t item;
@@ -57,13 +66,26 @@ static GameString *string_new(const char *text) {
     return GAME(0x178da80, GameString *(*)(const char *))(text);
 }
 
-static bool room_id(char *room) {
-    bool host = GAME(0x1b3be1c, bool (*)(void *))(NULL);
-    if (!host && !GAME(0x1b3bd4c, bool (*)(void *))(NULL)) return false;
-    if (!GAME(host ? 0x1b93e60 : 0x1ab7298, bool (*)(void *))(NULL)) return false;
-    void *klass = FIELD((void *)unity, host ? 0x39be7d0 : 0x39bdcb8, void *);
+static void *relay_link(bool host) {
+    if (!GAME(host ? 0x1b93e60 : 0x1ab7298, bool (*)(void *))(NULL)) return NULL;
+    void **type_slot = FIELD((void *)unity, host ? 0x39be7d0 : 0x39bdcb8, void **);
+    if (type_slot == NULL) return NULL;
+    void *klass = *type_slot;
+    if (klass == NULL) return NULL;
     void *fields = FIELD(klass, 0xb8, void *);
-    void *link = FIELD(fields, host ? 0x38 : 0x60, void *);
+    return fields == NULL ? NULL : FIELD(fields, host ? 0x38 : 0x60, void *);
+}
+
+static int game_mode(void) {
+    if (GAME(0x1b3be1c, bool (*)(void *))(NULL)) return 1;
+    return GAME(0x1b3bd4c, bool (*)(void *))(NULL) ? 2 : 0;
+}
+
+static bool room_id(char *room) {
+    int mode = game_mode();
+    if (mode == 0) return false;
+    void *link = relay_link(mode == 1);
+    if (link == NULL) return false;
     GameString *id = FIELD(link, 0x38, GameString *);
     if (id == NULL || id->length != 16) return false;
     for (int i = 0; i < 16; i++) {
@@ -263,6 +285,102 @@ static void tick_music(void) {
     clear_download(env);
 }
 
+JNIEXPORT void JNICALL Java_com_casualtiesport_selfhost_GameDiagnostics_setSamplingEnabled(
+        JNIEnv *env, jclass type, jboolean enabled) {
+    (void)env;
+    (void)type;
+    if ((atomic_load(&sample_control) & 1u) != (unsigned)enabled)
+        atomic_fetch_add(&sample_control, 1u);
+}
+
+JNIEXPORT void JNICALL Java_com_casualtiesport_selfhost_GameDiagnostics_openBreadcrumbs(
+        JNIEnv *env, jclass type, jstring path) {
+    (void)type;
+    const char *name = (*env)->GetStringUTFChars(env, path, NULL);
+    if (name == NULL) return;
+    int fd = open(name, O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+    (*env)->ReleaseStringUTFChars(env, path, name);
+    if (fd >= 0) atomic_store(&breadcrumb_file, fd);
+}
+
+static void record_breadcrumb(unsigned event, const void *object) {
+    if (!(atomic_load(&sample_control) & 1u)) return;
+    int fd = atomic_load(&breadcrumb_file);
+    if (fd < 0 || atomic_flag_test_and_set(&breadcrumb_write)) return;
+    static int64_t previous[6];
+    static unsigned index;
+    static uint64_t last_item;
+    struct timespec now;
+    if (clock_gettime(CLOCK_REALTIME, &now) != 0) goto done;
+    struct {
+        int64_t at;
+        uint32_t code, reserved;
+        char item[40];
+    } record = { .at = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000, .code = event };
+    int64_t delay = event == 6 ? 100 : event < 6 ? 1000 : 300;
+    if (record.at >= previous[event - 4] && record.at - previous[event - 4] < delay) goto done;
+    if (event == 6 && object != NULL) {
+        const GameString *id = FIELD(object, 0x20, const GameString *);
+        if (id != NULL && id->length > 0 && id->length < (int)sizeof(record.item)) {
+            uint64_t fingerprint = 5381;
+            for (int i = 0; i < id->length; i++) {
+                unsigned ch = id->chars[i];
+                if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_')) {
+                    record.item[0] = 0;
+                    break;
+                }
+                record.item[i] = (char)ch;
+                fingerprint = fingerprint * 33u + ch;
+            }
+            if (record.item[0] && fingerprint == last_item && record.at >= previous[2] &&
+                    record.at - previous[2] < 3000) goto done;
+            last_item = fingerprint;
+        }
+    }
+    previous[event - 4] = record.at;
+    unsigned bucket = event == 6 ? index++ % 24 : 24 + event - 4;
+    (void)pwrite(fd, &record, sizeof(record), (off_t)bucket * (off_t)sizeof(record));
+done:
+    atomic_flag_clear(&breadcrumb_write);
+}
+
+static void tick_diagnostics(void) {
+    static unsigned epoch;
+    static int frames, hitches, mode;
+    static float seconds, worst;
+    unsigned control = atomic_load(&sample_control);
+    if (!(control & 1u) || record_sample == NULL) return;
+    float delta = GAME(0x35b63d8, float (*)(void *))(NULL);
+    if (!(delta > 0.0f && delta < 60.0f)) return;
+    if (control != epoch) {
+        epoch = control;
+        mode = game_mode();
+        seconds = worst = 0.0f;
+        frames = hitches = 0;
+        return;
+    }
+    frames++;
+    seconds += delta;
+    if (delta > worst) worst = delta;
+    if (delta >= 0.1f) hitches++;
+    if (seconds < 30.0f) return;
+
+    JNIEnv *env = environment();
+    int current_mode = game_mode();
+    if (env != NULL && current_mode == mode) {
+        void *link = mode == 0 ? NULL : relay_link(mode == 1);
+        int players = mode == 1 ? GAME(0x1a430bc, int (*)(void *))(NULL) : -1;
+        int objects = mode == 0 ? -1 : GAME(0x1a42fc4, int (*)(void *))(NULL);
+        int ping = link == NULL ? -1 : GAME(0x1b79228, int (*)(void *, void *))(link, NULL);
+        (*env)->CallStaticVoidMethod(env, diagnostics, record_sample, mode, players, objects, ping,
+                (int)(frames / seconds + 0.5f), (int)(worst * 1000.0f + 0.5f), hitches);
+        jni_error(env);
+    }
+    mode = current_mode;
+    seconds = worst = 0.0f;
+    frames = hitches = 0;
+}
+
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *java_vm, void *reserved) {
     (void)reserved;
     vm = java_vm;
@@ -276,7 +394,15 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *java_vm, void *reserved) {
     download = (*env)->GetStaticMethodID(env, bridge, "download", "(Ljava/lang/String;Ljava/lang/String;)V");
     result = (*env)->GetStaticMethodID(env, bridge, "result", "(I)Ljava/lang/String;");
     cancel = (*env)->GetStaticMethodID(env, bridge, "cancel", "(I)V");
-    return upload && download && result && cancel ? JNI_VERSION_1_6 : JNI_ERR;
+    if (!upload || !download || !result || !cancel) return JNI_ERR;
+    jclass local_diagnostics = (*env)->FindClass(env, "com/casualtiesport/selfhost/GameDiagnostics");
+    if (local_diagnostics != NULL) {
+        diagnostics = (*env)->NewGlobalRef(env, local_diagnostics);
+        if (diagnostics != NULL)
+            record_sample = (*env)->GetStaticMethodID(env, diagnostics, "recordSample", "(IIIIIII)V");
+    }
+    jni_error(env);
+    return JNI_VERSION_1_6;
 }
 
 // 依次对应打包脚本中的四个游戏线程入口。
@@ -290,6 +416,10 @@ uintptr_t cu_playback(void *first, void *second, void *third, uintptr_t game_bas
         case 3:
             GAME(0x1a827e8, void (*)(void *))(NULL);
             tick_music();
+            tick_diagnostics();
+            break;
+        default:
+            if (operation >= 4 && operation <= 9) record_breadcrumb(operation, first);
             break;
     }
     return 0;

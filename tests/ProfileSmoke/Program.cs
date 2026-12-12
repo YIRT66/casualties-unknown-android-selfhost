@@ -1,12 +1,15 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using LiteNetLib;
 using LiteNetLib.Utils;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.AspNetCore.HttpOverrides;
 
 // 网站为本地测试桩，主服账号逻辑和 PocketBase 使用真实实现。测试数据只写入临时目录。
 if (args.Length != 2) throw new ArgumentException("请传入 pocketbase.exe 路径和 server 目录");
@@ -112,17 +115,36 @@ try
         web.WebHost.UseUrls("http://127.0.0.1:0");
         web.Services.AddSingleton(relay);
         web.Services.AddSingleton(api);
+        web.Services.AddSingleton<IHttpClientFactory>(site);
         web.Services.AddSingleton<RoomMusic>();
         web.Services.AddRateLimiter(options =>
         {
             options.AddPolicy("write", _ => RateLimitPartition.GetNoLimiter(0));
             options.AddPolicy("profile", _ => RateLimitPartition.GetNoLimiter(0));
+            options.AddPolicy("diagnostics", _ => RateLimitPartition.GetNoLimiter(0));
         });
         await using var app = web.Build();
+        app.UseForwardedHeaders(new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedProto });
         app.UseRateLimiter();
         RoomMusic.Map(app);
+        GameDiagnostics.Map(app, config["CU_BROWSER_LOGIN_WEBSITE"]!, key);
         await app.StartAsync();
         using var music = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        async Task<HttpStatusCode> SendDiagnostics(string payload, string? token, bool https = true)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/game-diagnostics")
+                { Content = new StringContent(payload, Encoding.UTF8, "application/json") };
+            if (https) request.Headers.Add("X-Forwarded-Proto", "https");
+            if (token is not null) request.Headers.TryAddWithoutValidation("Authorization", token);
+            using var response = await music.SendAsync(request);
+            return response.StatusCode;
+        }
+        if (await SendDiagnostics("{}", null) != HttpStatusCode.Unauthorized ||
+            await SendDiagnostics("{}", guestToken, false) != HttpStatusCode.Forbidden ||
+            await SendDiagnostics("{", guestToken) != HttpStatusCode.BadRequest ||
+            await SendDiagnostics("{\"version\":\"6.6.6\"}", guestToken) != HttpStatusCode.NoContent ||
+            site.DiagnosticBatches != 1)
+            throw new Exception("运行诊断的身份验证或转发错误");
         var path = $"/api/room-music/{room}/{new string('a', 32)}/wav";
         var wave = "RIFF\0\0\0\0WAVEfmt "u8.ToArray();
         using (var request = new HttpRequestMessage(HttpMethod.Put, path) { Content = new ByteArrayContent(wave) })
@@ -157,6 +179,7 @@ try
     var after = await api.Authenticate(ctx);
     if (after?.Id != auth.Id || after.Username != "棍母") throw new Exception("账号或昵称持久化错误");
     Console.WriteLine("主服测试通过。中文名同步到房间名单，同房间成员可以下载完整音频，房外账号无法读取。");
+    Console.WriteLine("运行诊断只接受 HTTPS 游戏会话，使用独立写入凭证转交网站。");
 }
 finally
 {
@@ -198,9 +221,21 @@ sealed class Website(Guid subject, string key) : HttpMessageHandler, IHttpClient
 {
     private readonly Guid expected = subject;
     public Guid ReplyId { get; set; } = subject;
+    public int DiagnosticBatches { get; private set; }
     public HttpClient CreateClient(string name) => name == "web-login" ? new HttpClient(this, false) : new HttpClient();
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
     {
+        if (request.RequestUri!.AbsolutePath == "/api/v1/game-diagnostics/ingest")
+        {
+            var writeKey = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key),
+                "cu.game-diagnostics.ingest.v1"u8)).ToLowerInvariant();
+            if (request.Headers.Authorization?.ToString() != "Bearer " + writeKey ||
+                request.Headers.Contains("X-Game-Login-Key") ||
+                (await request.Content!.ReadFromJsonAsync<JsonElement>(cancel)).GetProperty("version").GetString() != "6.6.6")
+                throw new Exception("网站收到错误的运行诊断数据");
+            DiagnosticBatches++;
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
         if (request.Headers.GetValues("X-Game-Login-Key").Single() != key) throw new Exception("主服认证失败");
         var profile = request.RequestUri!.AbsolutePath == "/api/v1/auth/game/profile";
         if (profile && (await request.Content!.ReadFromJsonAsync<JsonElement>(cancel)).GetProperty("subject").GetGuid() != expected)

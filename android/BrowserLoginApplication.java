@@ -16,7 +16,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.Collections;
 import java.util.Arrays;
 
 public final class BrowserLoginApplication extends Application implements Application.ActivityLifecycleCallbacks {
@@ -27,8 +26,10 @@ public final class BrowserLoginApplication extends Application implements Applic
     @Override
     public void onCreate() {
         super.onCreate();
+        GameDiagnostics.initialize(this);
         try {
             RoomMusic.initialize(this);
+            GameDiagnostics.openNativeJournal();
         } catch (UnsatisfiedLinkError error) {
             Log.w("CuRoomMusic", "无法初始化联机音频", error);
         }
@@ -43,9 +44,7 @@ public final class BrowserLoginApplication extends Application implements Applic
             }
             edit.putString("cu_accounts_url", origin).putString("cu_relay_http_url", origin).commit();
         }
-        if (Build.VERSION.SDK_INT >= 24) {
-            registerActivityLifecycleCallbacks(this);
-        }
+        registerActivityLifecycleCallbacks(this);
     }
 
     private void installBundledLanguages(SharedPreferences prefs) {
@@ -115,6 +114,7 @@ public final class BrowserLoginApplication extends Application implements Applic
     @Override
     public void onActivityResumed(Activity activity) {
         if (!isGame(activity)) return;
+        GameDiagnostics.setGameForeground(true);
         boolean editable = PartnerBrowserActivity.hasEditableGameOrigin(this);
         if (editable) profile.start(this);
         if (offeredSetup) return;
@@ -135,9 +135,14 @@ public final class BrowserLoginApplication extends Application implements Applic
                         .setIntent(new Intent(activity, PartnerBrowserActivity.class)
                                 .setAction(PartnerBrowserActivity.OPEN_MIC_SETTINGS))
                         .build();
+                ShortcutInfo diagnostics = new ShortcutInfo.Builder(this, "cu-game-diagnostics")
+                        .setShortLabel("运行诊断")
+                        .setIntent(new Intent(activity, PartnerBrowserActivity.class)
+                                .setAction(PartnerBrowserActivity.OPEN_DIAGNOSTICS))
+                        .build();
                 try {
-                    manager.addDynamicShortcuts(editable ? Arrays.asList(shortcut, microphone)
-                            : Collections.singletonList(microphone));
+                    manager.addDynamicShortcuts(editable ? Arrays.asList(shortcut, microphone, diagnostics)
+                            : Arrays.asList(microphone, diagnostics));
                 } catch (IllegalArgumentException | IllegalStateException error) {
                     android.util.Log.w("CuWebLogin", "此启动器暂时无法添加主服设置快捷方式", error);
                 }
@@ -151,7 +156,10 @@ public final class BrowserLoginApplication extends Application implements Applic
     private final GameProfile profile = new GameProfile();
 
     @Override public void onActivityPaused(Activity activity) {
-        if (isGame(activity)) profile.stop();
+        if (isGame(activity)) {
+            GameDiagnostics.setGameForeground(false);
+            profile.stop();
+        }
     }
     @Override public void onActivityStopped(Activity activity) {}
     @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
