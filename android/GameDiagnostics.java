@@ -158,11 +158,17 @@ final class GameDiagnostics {
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
             try {
                 if (mode != OFF && saved.compareAndSet(false, true)) {
-                    String exception = error.getClass().getName();
+                    // Unity 可以用一个栈为空的 Error 包装原始 Java 异常。
+                    Throwable cause = error;
+                    for (int i = 0; i < 8 && cause.getCause() != null && cause.getCause() != cause; i++)
+                        cause = cause.getCause();
+                    String exception = cause.getClass().getName();
                     if (exception.length() > 120 || !exception.matches("[A-Za-z_][A-Za-z0-9_.$]+"))
                         exception = "Throwable";
+                    String[] frames = CrashDiagnostics.frames(cause.getStackTrace());
+                    if (frames.length == 0 && cause != error) frames = CrashDiagnostics.frames(error.getStackTrace());
                     CrashDiagnostics.write(javaCrash, new JSONObject().put("ended", System.currentTimeMillis())
-                            .put("exception", exception).put("frames", new JSONArray(CrashDiagnostics.frames(error.getStackTrace()))));
+                            .put("exception", exception).put("frames", new JSONArray(frames)));
                 }
             } catch (Throwable ignored) {
                 // 即使磁盘不可用，也必须交回原来的系统崩溃处理。
