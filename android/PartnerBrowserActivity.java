@@ -38,10 +38,6 @@ import javax.net.ssl.HttpsURLConnection;
 
 public final class PartnerBrowserActivity extends Activity {
     static final String EDIT_ORIGIN = "cu_edit_game_origin";
-    private static final String PARTNER_HOST = "192.238.143.158";
-    private static final int PARTNER_PORT = 20807;
-    private static final String PARTNER_HOME = "https://" + PARTNER_HOST + ":" + PARTNER_PORT + "/";
-    private static final String ENTRY = PARTNER_HOME + "reception/partner/universal.html";
     private static final String WEBSITE_HOST = "universal-api-production-fde6f480.up.railway.app";
     private static final String SITE = "https://" + WEBSITE_HOST;
     private static final String RETURN_PATH = "/api/v1/auth/game/return";
@@ -60,7 +56,6 @@ public final class PartnerBrowserActivity extends Activity {
     private boolean closing;
     private boolean starting;
     private boolean redeeming;
-    private boolean clickedPartner;
 
     @Override
     public void onCreate(Bundle state) {
@@ -82,20 +77,11 @@ public final class PartnerBrowserActivity extends Activity {
         back.setText("返回游戏");
         back.setOnClickListener(view -> closeLogin());
         toolbar.addView(back, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        Button home = new Button(this);
-        home.setText("社区登录");
-        home.setOnClickListener(view -> {
-            if (starting || redeeming) return;
-            if (origin != null && requestId == null) startGameLogin();
-            else web.loadUrl(PARTNER_HOME + "reception/account/Login.html");
-        });
-        toolbar.addView(home, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         Button continueButton = new Button(this);
-        continueButton.setText("进入 Universal API");
+        continueButton.setText("重新登录");
         continueButton.setOnClickListener(view -> {
             if (starting || redeeming) return;
-            if (origin != null && requestId == null) startGameLogin();
-            else web.loadUrl(ENTRY);
+            startGameLogin();
         });
         toolbar.addView(continueButton, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2));
         if (editableOrigin) {
@@ -105,7 +91,7 @@ public final class PartnerBrowserActivity extends Activity {
             toolbar.addView(server, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         }
         status = new TextView(this);
-        status.setText("合作方网页登录");
+        status.setText("游戏账号登录");
         layout.addView(toolbar);
         layout.addView(status);
         web = new WebView(this);
@@ -153,17 +139,7 @@ public final class PartnerBrowserActivity extends Activity {
                     return;
                 }
                 if (!starting && !redeeming) {
-                    status.setText(PARTNER_HOST.equals(Uri.parse(url).getHost()) ? "合作方网页登录" : "Universal API");
-                }
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                if (requestId == null || closing || !isTrustedPage(url)) return;
-                if (ENTRY.equals(url) && !clickedPartner) {
-                    clickedPartner = true;
-                    view.evaluateJavascript("(function(){var b=document.getElementById('go');"
-                            + "if(b){b.click();}})()", null);
+                    status.setText("游戏账号登录");
                 }
             }
 
@@ -187,11 +163,7 @@ public final class PartnerBrowserActivity extends Activity {
                 }
             }
         });
-        if (origin == null) web.loadUrl(PARTNER_HOME);
-        else {
-            startGameLogin();
-            ui.postDelayed(this::watchCommunityLogin, 900);
-        }
+        startGameLogin();
     }
 
     private static String gameOriginSetting(Context context) {
@@ -203,15 +175,30 @@ public final class PartnerBrowserActivity extends Activity {
     }
 
     static boolean hasEditableGameOrigin(Context context) {
-        return ASK_FOR_ORIGIN.equals(gameOriginSetting(context));
+        return gameOriginSetting(context) != null;
     }
 
     static String gameOrigin(Context context) {
         String configured = gameOriginSetting(context);
-        if (ASK_FOR_ORIGIN.equals(configured)) {
-            configured = context.getSharedPreferences(SETTINGS, MODE_PRIVATE).getString("game_origin", "");
+        String fallback = ASK_FOR_ORIGIN.equals(configured) ? "" : configured;
+        return normalizedHttpsOrigin(context.getSharedPreferences(SETTINGS, MODE_PRIVATE)
+                .getString("game_origin", fallback));
+    }
+
+    static void installRelay(Context context, SharedPreferences prefs) {
+        if (prefs.contains(RELAY_HOST_KEY) && prefs.contains(RELAY_PORT_KEY)) return;
+        try (InputStream input = context.getAssets().open("cu-game-relay.txt")) {
+            URI relay = relayAddress(readText(input, 512).trim());
+            if (relay != null) prefs.edit().putString(RELAY_HOST_KEY, relay.getHost())
+                    .putInt(RELAY_PORT_KEY, relay.getPort()).commit();
+        } catch (IOException ignored) {
+            // 旧包没有独立的中继配置文件。
         }
-        return normalizedHttpsOrigin(configured);
+    }
+
+    static boolean validName(String name) {
+        return !name.trim().isEmpty() && name.codePointCount(0, name.length()) <= 32
+                && !name.matches("(?s).*[<>\\p{Cc}\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}].*");
     }
 
     static String normalizedHttpsOrigin(String value) {
@@ -319,7 +306,6 @@ public final class PartnerBrowserActivity extends Activity {
         starting = true;
         requestId = null;
         verifier = null;
-        clickedPartner = false;
         web.stopLoading();
         status.setText("正在建立游戏登录请求…");
         new Thread(() -> {
@@ -342,24 +328,10 @@ public final class PartnerBrowserActivity extends Activity {
                 ui.post(() -> {
                     if (closing) return;
                     starting = false;
-                    status.setText("游戏登录接口暂不可用，点「进入 Universal API」重试");
+                    status.setText("游戏登录接口暂不可用，点「重新登录」重试");
                 });
             }
         }, "CuWebLogin-start").start();
-    }
-
-    private void watchCommunityLogin() {
-        if (closing) return;
-        String url = web.getUrl();
-        if (!redeeming && requestId != null && url != null && isTrustedPage(url) && PARTNER_HOST.equals(Uri.parse(url).getHost())
-                && !ENTRY.equals(url) && !clickedPartner) {
-            web.evaluateJavascript("(function(){try{var a=JSON.parse(localStorage.getItem('auth_user')||'null');"
-                    + "return Boolean(a&&a.uid)}catch(e){return false}})()", value -> {
-                if (!closing && !starting && !redeeming && requestId != null &&
-                        "true".equals(value) && url.equals(web.getUrl())) web.loadUrl(ENTRY);
-            });
-        }
-        ui.postDelayed(this::watchCommunityLogin, 900);
     }
 
     private boolean isGameReturn(String url) {
@@ -371,7 +343,7 @@ public final class PartnerBrowserActivity extends Activity {
     private void redeem() {
         if (redeeming || closing) return;
         if (requestId == null || verifier == null) {
-            if (!starting) status.setText("游戏登录请求已失效，点「进入 Universal API」重试");
+            if (!starting) status.setText("游戏登录请求已失效，点「重新登录」重试");
             return;
         }
         redeeming = true;
@@ -386,7 +358,7 @@ public final class PartnerBrowserActivity extends Activity {
                 String account = record.getString("id");
                 String username = record.getString("username");
                 String token = session.getString("token");
-                if (!account.matches("[a-z0-9]{15}") || !username.matches("[A-Za-z0-9_]{3,20}")
+                if (!account.matches("[a-z0-9]{15}") || !validName(username)
                         || !token.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))
                     throw new JSONException("invalid game session");
                 ui.post(() -> {
@@ -425,7 +397,7 @@ public final class PartnerBrowserActivity extends Activity {
         redeeming = false;
         requestId = null;
         verifier = null;
-        status.setText(message + "，点「进入 Universal API」重试");
+        status.setText(message + "，点「重新登录」重试");
     }
 
     private static final class HttpFailure extends IOException {
@@ -438,8 +410,13 @@ public final class PartnerBrowserActivity extends Activity {
     }
 
     private static JSONObject post(String url, JSONObject input) throws Exception {
+        return post(url, input, null);
+    }
+
+    static JSONObject post(String url, JSONObject input, String token) throws Exception {
         HttpsURLConnection connection = (HttpsURLConnection) new URL(url).openConnection();
         connection.setInstanceFollowRedirects(false);
+        if (token != null) connection.setRequestProperty("Authorization", "Bearer " + token);
         connection.setConnectTimeout(8000);
         connection.setReadTimeout(12000);
         connection.setRequestMethod("POST");
@@ -479,8 +456,7 @@ public final class PartnerBrowserActivity extends Activity {
             if (!"https".equals(target.getScheme()) || target.getUserInfo() != null) return false;
             String host = target.getHost();
             int port = target.getPort();
-            return (PARTNER_HOST.equals(host) && port == PARTNER_PORT)
-                    || (WEBSITE_HOST.equalsIgnoreCase(host) && (port == -1 || port == 443));
+            return WEBSITE_HOST.equalsIgnoreCase(host) && (port == -1 || port == 443);
         } catch (URISyntaxException | NullPointerException error) {
             return false;
         }

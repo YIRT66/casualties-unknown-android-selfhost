@@ -1,10 +1,27 @@
-# 未知伤亡 Android 联机版
+# 未知伤亡 Android 自建联机版
 
-从主分支下载 [维基中文 v2.0 联机修复版 APK](https://media.githubusercontent.com/media/YIRT66/casualties-unknown-android-selfhost/main/dist/CasualtiesUnknown-6.6.0-WikiChinese-v2.0-Multiplayer-fresh-install.apk)。安装包适用于 ARM64、Android 7.0 及以上的设备，游戏联机功能要求 Android 8.0 及以上。独立包名为 `com.Orsoniks.CasualtiesUnknown.webpreview`，可以与原版同时安装。首次启动默认使用维基中文 v2.0。进入多人联机后，填写游戏主服的 HTTPS 地址，按网页提示登录并返回游戏。
+当前更新为 6.6.1（版本号 10）。主分支仅提交源码和翻译，安装包、签名密钥、运行数据留在本地。联机通过自己的 Universal API 网站和 Windows 主服完成，客户端只信任系统证书。保留原 Activity 类名以兼容旧包清单和游戏入口。
 
-已签名 APK 可以全新安装，也可以覆盖上一版使用相同测试签名的联机修复包。使用其他签名安装过同包名版本时，请用原来的密钥签署 [已对齐的未签名 APK](https://media.githubusercontent.com/media/YIRT66/casualties-unknown-android-selfhost/main/dist/CasualtiesUnknown-6.6.0-WikiChinese-v2.0-Multiplayer-unsigned-aligned.apk) 后覆盖安装。[SHA-256 校验文件](dist/WikiChinese-v2.0-Multiplayer-SHA256SUMS.txt)
+## 覆盖安装
 
-[原网页联机版](https://github.com/YIRT66/casualties-unknown-android-selfhost/releases/tag/v6.6.0-web-login) 提供重新打包所需的 `CasualtiesUnknown-6.6.0-SelfHost-Account-Relay.apk` 和校验文件 `SHA256SUMS.txt`。
+适用于包名 `com.Orsoniks.CasualtiesUnknown.webpreview`、版本号 9、证书 SHA-256 为 `ed239a490ad44aee49ae3e95f39c65a3165b4c5047910ad7fe20eed8c23f9460` 的 ARM64 安装包。直接打开新 APK 安装更新，保留已有数据和语言选择。遇到签名冲突时先核对旧包，避免卸载丢失存档。
+
+## 构建
+
+使用 Python 3.11 及以上、JDK 21、Android SDK Platform 36 和 Build Tools 36.0.0。需要在本地提供自己的第 9 版安装包，SHA-256 为 `73d8c9abb0a5ff65eb33450c9fa0b21c290f3da7700defa28eb0d3e7b39f3a57`。原始 Unity 工程不在仓库中。`build_browser_login_apk.py` 仅用于更早的单节点包迁移。
+
+```cmd
+python -m pip install -r requirements.txt
+python test_update.py ..\base.apk.1
+python build_update.py ..\base.apk.1 ..\Casualties-6.6.1-v10.apk --sdk E:\Android\Sdk --keystore C:\Keys\release.aes
+```
+
+按提示输入本地签名密码。可使用此版本对应的 AES 导出文件或同一签名的单密钥 PKCS#12。构建会核对基包、版本、资源、字形、压缩包、对齐和签名。模拟测试使用桩函数，仍应分别用房主和房客检查以下行为。
+
+- 房主触发洞穴蜱虫后，房客能看到它们。再测中途加入和跨层。
+- 房客制作单件和多件物品，材料只扣一次。成品创建失败时不扣材料。
+- 两个中文选项都能显示触控、手柄、界面、画质、皮肤和存档设置，检查长文本和中文昵称。
+- 网站修改显示名后，游戏在前台约每 10 秒刷新。需配套的主服和网站接口。断网时保留原名称，恢复后自动重试。
 
 ## 验证「加入游戏」按钮
 
@@ -18,22 +35,3 @@
 在「主服」设置中分别填写账号服务的公网 HTTPS 地址和同一套主服的 UDP 中继地址。默认 UDP 中继为 `103.39.66.4:36028`。如果使用 Cloudflare HTTPS 隧道登录，UDP 中继仍应填写实际的公网 UDP 地址和映射端口。
 
 Android 网页登录的 Java 源码在 `android/`，打包及联机补丁在 `build_browser_login_apk.py`。Unity 游戏本体在 APK 中以原生库和资源形式提供。
-
-## 重新打包
-
-安装 Python 3.10 及以上、JDK 和 Android SDK，并运行 `python -m pip install UnityPy==1.25.4`。以下 CMD 命令使用 Android SDK Platform 36 与 Build Tools 36.0.0，请按实际安装路径调整。将账号联机输入 APK 放在仓库根目录。[Apktool 下载](https://github.com/iBotPeaches/Apktool/releases)
-
-```cmd
-python build_browser_login_apk.py CasualtiesUnknown-6.6.0-SelfHost-Account-Relay.apk game-unsigned.apk --certificate certificates/xw_selfsigned.pem --apktool C:/tools/apktool.jar --android-jar C:/Android/platforms/android-36/android.jar --build-tools C:/Android/build-tools/36.0.0 --runtime-game-api --preview-package
-C:\Android\build-tools\36.0.0\zipalign.exe -P 16 4 game-unsigned.apk game-aligned.apk
-C:\Android\build-tools\36.0.0\apksigner.bat sign --ks your-key.jks --out game.apk game-aligned.apk
-C:\Android\build-tools\36.0.0\apksigner.bat verify game.apk
-```
-
-`certificates/xw_selfsigned.pem` 是打包时验证合作方登录站点的公用证书。覆盖安装已发布版本时，使用原 APK 的签名密钥。
-
-### 内置维基中文
-
-联机版打包时自动使用仓库内的 `translations/WikiChinese-v2.0.json`，并在「维基中文 v2.0」和「简体中文」中补充开房、房主设置和联机状态词条。首次运行且没有已保存的语言选择时使用维基中文 v2.0。已有选择会保留，可以在游戏设置中切换。
-
-APK 同时收录语言包原件与安卓版兼容文件。兼容版使用通用暂停提示，缺失的旧词条由原有简体中文补齐。汉字备用字库使用可写的图集，游戏可以在运行时补绘菜单和玩家名称中的生僻字。汉化由 miaosu1097 和维基中文组提供。[维基中文](https://www.nexusmods.com/scavprototype/mods/64)

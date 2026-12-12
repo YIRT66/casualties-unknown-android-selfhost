@@ -28,6 +28,7 @@ public final class BrowserLoginApplication extends Application implements Applic
         super.onCreate();
         SharedPreferences prefs = getSharedPreferences(getPackageName() + ".v2.playerprefs", MODE_PRIVATE);
         installBundledLanguages(prefs);
+        PartnerBrowserActivity.installRelay(this, prefs);
         String origin = PartnerBrowserActivity.gameOrigin(this);
         if (origin != null || PartnerBrowserActivity.hasEditableGameOrigin(this)) {
             SharedPreferences.Editor edit = prefs.edit();
@@ -104,6 +105,7 @@ public final class BrowserLoginApplication extends Application implements Applic
     @Override
     public void onActivityResumed(Activity activity) {
         if (!UNITY_ACTIVITY.equals(activity.getClass().getName())) return;
+        profile.start(this);
         if (offeredSetup) return;
         offeredSetup = true;
         Intent settings = new Intent(activity, PartnerBrowserActivity.class)
@@ -129,7 +131,11 @@ public final class BrowserLoginApplication extends Application implements Applic
 
     @Override public void onActivityCreated(Activity activity, Bundle state) {}
     @Override public void onActivityStarted(Activity activity) {}
-    @Override public void onActivityPaused(Activity activity) {}
+    private final GameProfile profile = new GameProfile();
+
+    @Override public void onActivityPaused(Activity activity) {
+        if (UNITY_ACTIVITY.equals(activity.getClass().getName())) profile.stop();
+    }
     @Override public void onActivityStopped(Activity activity) {}
     @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
     @Override public void onActivityDestroyed(Activity activity) {}

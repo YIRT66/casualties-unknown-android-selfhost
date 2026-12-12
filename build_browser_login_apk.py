@@ -1,11 +1,10 @@
-"""在现有账号联机 APK 中加入验证合作方证书的网页入口。"""
+"""旧版单节点账号包的迁移工具。自建服第 9 版请使用 build_update.py。"""
 
 import argparse
 import hashlib
 import json
 import re
 import shutil
-import ssl
 import struct
 import subprocess
 import tempfile
@@ -16,7 +15,6 @@ from zipfile import ZipFile
 
 
 ANDROID = 'http://schemas.android.com/apk/res/android'
-PARTNER_FINGERPRINT = 'a6f582736a6231e14d4ae8b1e8d6cce48b651973ed4fa6619f781ca34027ab5d'
 JAVA_PACKAGE = 'com.casualtiesport.selfhost'
 APP_ID = 'com.Orsoniks.CasualtiesUnknown'
 LOGIN_SCHEME = 'com.orsoniks.casualtiesunknown.selfhost'
@@ -36,10 +34,6 @@ NETWORK_CONFIG = """<?xml version="1.0" encoding="utf-8"?>
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors><certificates src="system" /></trust-anchors>
     </base-config>
-    <domain-config cleartextTrafficPermitted="false">
-        <domain includeSubdomains="false">192.238.143.158</domain>
-        <trust-anchors><certificates src="@raw/cu_partner_certificate" /></trust-anchors>
-    </domain-config>
 </network-security-config>
 """
 
@@ -321,6 +315,7 @@ def bundle_languages(decoded: Path, source: Path, wiki_chinese: dict) -> None:
         raise ValueError('原有英文或简体中文语言资源未找到。')
     chinese = languages['zh-CN']
     lobby = json.loads(LOBBY_CHINESE_SOURCE.read_text(encoding='utf-8'))
+    lobby.update(json.loads((TRANSLATIONS / 'AndroidSettings-zh-CN.json').read_text(encoding='utf-8')))
     if lobby.keys() - languages['EN']['other'].keys():
         raise ValueError('联机汉化含有此游戏版本不支持的词条。')
     for section in ('main', 'buildings', 'moodles', 'other'):
@@ -348,7 +343,13 @@ def bundle_languages(decoded: Path, source: Path, wiki_chinese: dict) -> None:
         raise ValueError('客户端的中文备用字体与已验证的账号联机包不符。')
     for atlas in atlases:
         # Preserve the existing glyph rectangles and their alpha values.
-        atlas.set_image(atlas.image, TextureFormat.Alpha8)
+        from PIL import Image
+        atlas.image_data = atlas.image.getchannel('A').transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes()
+        atlas.m_TextureFormat = int(TextureFormat.Alpha8)
+        atlas.m_CompleteImageSize = len(atlas.image_data)
+        if atlas.m_StreamData:
+            atlas.m_StreamData.offset = atlas.m_StreamData.size = 0
+            atlas.m_StreamData.path = ''
         atlas.save()
     unity_assets.write_bytes(resources.file.save(packer='lz4'))
 
@@ -413,7 +414,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('apk', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--certificate', type=Path, required=True, help='合作方提供的 xw_selfsigned.pem')
     parser.add_argument('--apktool', type=Path, required=True)
     parser.add_argument('--android-jar', type=Path, required=True)
     parser.add_argument('--build-tools', type=Path, required=True)
@@ -421,7 +421,7 @@ def main() -> None:
                         help='覆盖联机包默认内置的维基中文 v2.0 JSON 原文件')
     parser.add_argument('--preview-package', action='store_true',
                         help='使用独立包名，便于保留原版并安装浏览器预览')
-    game_api_flags = parser.add_mutually_exclusive_group()
+    game_api_flags = parser.add_mutually_exclusive_group(required=True)
     game_api_flags.add_argument('--game-api', help='启用完整网页登录的游戏 HTTPS 账号地址，目前生成 ARM64 版本')
     game_api_flags.add_argument('--runtime-game-api', action='store_true', help='由玩家在游戏内填写 HTTPS 主服地址')
     args = parser.parse_args()
@@ -449,15 +449,9 @@ def main() -> None:
                 parsed.username is not None or parsed.path or parsed.query or parsed.fragment):
             parser.error('游戏地址必须是只有主机和可选端口的 HTTPS 地址。')
     d8 = (args.build_tools / 'lib' / 'd8.jar').resolve()
-    for file in (args.apk, args.certificate, args.apktool, args.android_jar, d8):
+    for file in (args.apk, args.apktool, args.android_jar, d8):
         if not file.is_file():
             parser.error(f'所需文件不存在：{file}')
-    try:
-        der = ssl.PEM_cert_to_DER_cert(args.certificate.read_text(encoding='ascii').strip())
-    except ValueError as error:
-        parser.error(str(error))
-    if hashlib.sha256(der).hexdigest() != PARTNER_FINGERPRINT:
-        parser.error('证书指纹与合作方公布的值不符。')
     java = ['java', '-jar', str(args.apktool.resolve())]
     sources = Path(__file__).resolve().parent / 'android'
 
@@ -472,18 +466,15 @@ def main() -> None:
         if language_source is not None:
             bundle_languages(decoded, language_source, wiki_chinese)
         xml = decoded / 'res' / 'xml'
-        raw = decoded / 'res' / 'raw'
         xml.mkdir(exist_ok=True)
-        raw.mkdir(exist_ok=True)
         security = NETWORK_CONFIG.replace('Permitted="true"', 'Permitted="false"') if game_api else NETWORK_CONFIG
         (xml / 'cu_partner_network.xml').write_text(security, encoding='utf-8')
-        (raw / 'cu_partner_certificate.der').write_bytes(der)
         classes, dex = temp / 'classes', temp / 'dex'
         classes.mkdir()
         dex.mkdir()
         subprocess.run(['javac', '-Xlint:-options', '-encoding', 'UTF-8', '--release', '8',
                         '-cp', str(args.android_jar.resolve()), '-d', str(classes),
-                        str(sources / 'BrowserLoginApplication.java'), str(sources / 'PartnerBrowserActivity.java')],
+                        *map(str, sorted(sources.glob('*.java')))],
                        check=True)
         subprocess.run(['java', '-cp', str(d8), 'com.android.tools.r8.D8', '--release', '--min-api', '23',
                         '--lib', str(args.android_jar.resolve()), '--output', str(dex),

@@ -10,3 +10,10 @@
 __pycache__/
 obj/
 pb_data/
+*.aes
+*.bks
+*.apk.*
+*.p8
+*.pk8
+*.zip
+bin/
