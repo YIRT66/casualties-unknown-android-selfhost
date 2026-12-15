@@ -26,13 +26,17 @@ if (!accountRelay) builder.Services.AddHostedService(provider => provider.GetReq
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<AccountApi>();
 builder.Services.AddSingleton<AndroidProof>();
+builder.Services.AddSingleton<GameModeration>();
 builder.Services.AddSingleton<Relay>();
 builder.Services.AddSingleton<RoomMusic>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<Relay>());
 if (browserLogin)
+{
+    builder.Services.AddHostedService<GameModerationWatcher>();
     builder.Services.AddHostedService(provider => new RoomPresencePublisher(
         provider.GetRequiredService<Relay>(), provider.GetRequiredService<IHttpClientFactory>(),
         provider.GetRequiredService<ILogger<RoomPresencePublisher>>(), browserLoginSite, browserLoginKey));
+}
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -104,7 +108,7 @@ app.MapPost("/api/attest/challenge", async (HttpContext context, AccountApi acco
     var challenge = proof.IssueChallenge(user);
     return challenge is null ? Results.StatusCode(429) : Results.Ok(new { challenge });
 }).RequireRateLimiting("write");
-app.MapPost("/api/attest", async (ProofRequest request, HttpContext context, AccountApi accounts, AndroidProof proof, AndroidTrustStore store) =>
+app.MapPost("/api/attest", async (ProofRequest request, HttpContext context, AccountApi accounts, AndroidProof proof, AndroidTrustStore store, GameModeration moderation) =>
 {
     var user = await accounts.Authenticate(context);
     if (user is null) return Results.Unauthorized();
@@ -112,6 +116,9 @@ app.MapPost("/api/attest", async (ProofRequest request, HttpContext context, Acc
     context.Response.Headers.CacheControl = "no-store";
     if (accountRelay)
     {
+        var access = await moderation.CheckTicketAsync(user.WebsiteId, context.RequestAborted);
+        if (access == GameAccessDecision.Blocked) return Results.StatusCode(403);
+        if (access != GameAccessDecision.Allowed) return Results.StatusCode(503);
         ticket = proof.VerifyAccount(user, request.Challenge);
     }
     else
@@ -124,12 +131,16 @@ app.MapPost("/api/attest", async (ProofRequest request, HttpContext context, Acc
 
 if (accountRelay)
 {
-    app.MapPost("/api/relay-ticket", async (HttpContext context, AccountApi accounts, AndroidProof proof, Relay relay) =>
+    app.MapPost("/api/relay-ticket", async (HttpContext context, AccountApi accounts, AndroidProof proof, Relay relay, GameModeration moderation) =>
     {
         var user = await accounts.Authenticate(context);
         if (user is null) return Results.Unauthorized();
+        context.Response.Headers.CacheControl = "no-store";
         if (user.WebsiteId is not null)
         {
+            var access = await moderation.CheckTicketAsync(user.WebsiteId, context.RequestAborted);
+            if (access == GameAccessDecision.Blocked) return Results.StatusCode(403);
+            if (access != GameAccessDecision.Allowed) return Results.StatusCode(503);
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
             deadline.CancelAfter(TimeSpan.FromSeconds(2));
             if (await accounts.RefreshName(user, deadline.Token) is { } name)
@@ -138,7 +149,6 @@ if (accountRelay)
                 relay.UpdateName(user.Id, name);
             }
         }
-        context.Response.Headers.CacheControl = "no-store";
         var ticket = proof.IssueTicket(user);
         // The Android coroutine reads this field when it completes the single HTTP request.
         return ticket is null ? Results.StatusCode(429) : Results.Ok(new { challenge = ticket });

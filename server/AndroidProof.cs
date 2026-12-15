@@ -65,7 +65,7 @@ sealed class AndroidProof(IConfiguration config, ILogger<AndroidProof> log)
 
     internal GameAccount? Redeem(string ticket, string token) => Consume(tickets, ticket, AccountApi.Digest(token));
 
-    internal string? IssueTicket(GameAccount user) => Issue(tickets, user, TimeSpan.FromSeconds(45));
+    internal string? IssueTicket(GameAccount user) => Issue(tickets, user, TimeSpan.FromSeconds(user.WebsiteId is null ? 45 : 10));
 
     private string? Issue(Dictionary<string, Grant> grants, GameAccount user, TimeSpan duration)
     {

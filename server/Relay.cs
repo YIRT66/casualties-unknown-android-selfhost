@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 using LiteNetLib;
 using LiteNetLib.Utils;
 
-sealed class Relay(AndroidProof proof, IConfiguration config, ILogger<Relay> log) : BackgroundService
+sealed class Relay(AndroidProof proof, IConfiguration config, ILogger<Relay> log, GameModeration moderation) : BackgroundService
 {
     private static readonly DeliveryMethod Ordered = DeliveryMethod.ReliableOrdered;
     private readonly EventBasedNetListener events = new();
@@ -14,6 +14,8 @@ sealed class Relay(AndroidProof proof, IConfiguration config, ILogger<Relay> log
     private HashSet<string> online = new(StringComparer.Ordinal);
     private Dictionary<string, string> playerRooms = new(StringComparer.Ordinal);
     private RoomPresencePlayer[] roomPresence = [];
+    private Guid[] moderationSubjects = [];
+    private readonly ConcurrentDictionary<Guid, byte> pendingBlocks = new();
     private Dictionary<string, string> playerModes = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> pendingNames = new(StringComparer.Ordinal);
 
@@ -44,6 +46,27 @@ sealed class Relay(AndroidProof proof, IConfiguration config, ILogger<Relay> log
 
     internal sealed record RoomPresencePlayer(Guid UserId, string Network, string RoomId);
     internal RoomPresencePlayer[] RoomPresence => Volatile.Read(ref roomPresence);
+    internal Guid[] ModerationSubjects => Volatile.Read(ref moderationSubjects);
+    internal void DisconnectBlocked(Guid[] subjects)
+    {
+        foreach (var subject in subjects) pendingBlocks.TryAdd(subject, 0);
+    }
+
+    // Read and mutate peers only on the UDP relay thread, never in the HTTP worker.
+    private void ApplyModeration()
+    {
+        if (pendingBlocks.IsEmpty) return;
+        foreach (var subject in pendingBlocks.Keys)
+        {
+            if (!pendingBlocks.TryRemove(subject, out _) || !moderation.IsBlocked(subject)) continue;
+            foreach (var member in members.Values.Where(m => m.User.WebsiteId == subject).ToArray())
+            {
+                if (!members.ContainsKey(member.Peer)) continue;
+                Leave(member.Peer, 8);
+                member.Peer.Disconnect([0, 8]);
+            }
+        }
+    }
 
     internal LobbyListing[] Lobbies => Volatile.Read(ref listings);
     internal bool IsOnline(string id) => Volatile.Read(ref online).Contains(id);
@@ -70,6 +93,7 @@ sealed class Relay(AndroidProof proof, IConfiguration config, ILogger<Relay> log
             {
                 transport.PollEvents();
                 RefreshRoster();
+                ApplyModeration();
             }
         }
         finally { transport.Stop(); }
@@ -83,6 +107,8 @@ sealed class Relay(AndroidProof proof, IConfiguration config, ILogger<Relay> log
         if (join.Token.Length == 0) { Reject(request, 5); return; }
         var user = proof.Redeem(join.Ticket, join.Token);
         if (user is null) { Reject(request, 19); return; }
+        if (user.WebsiteId is Guid subject && moderation.IsBlocked(subject))
+        { Reject(request, 8); return; }
         if (IsOnline(user.Id)) { Reject(request, 20); return; }
         if (members.Count >= 256) { Reject(request, 16); return; }
 
@@ -250,6 +276,8 @@ sealed class Relay(AndroidProof proof, IConfiguration config, ILogger<Relay> log
             StringComparer.Ordinal));
         Volatile.Write(ref playerModes, members.Values.ToDictionary(member => member.User.Id,
             member => member.Slot == 1 ? "host" : "guest", StringComparer.Ordinal));
+        Volatile.Write(ref moderationSubjects, members.Values.Select(member => member.User.WebsiteId)
+            .OfType<Guid>().Where(subject => subject != Guid.Empty).Distinct().ToArray());
         // A website account linked to multiple relay connections is ambiguous; do not
         // publish an arbitrary room. The immutable snapshot is read off the UDP thread.
         Volatile.Write(ref roomPresence, members.Values
