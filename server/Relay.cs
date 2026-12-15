@@ -13,6 +13,7 @@ sealed class Relay(AndroidProof proof, IConfiguration config, ILogger<Relay> log
     private LobbyListing[] listings = [];
     private HashSet<string> online = new(StringComparer.Ordinal);
     private Dictionary<string, string> playerRooms = new(StringComparer.Ordinal);
+    private RoomPresencePlayer[] roomPresence = [];
     private Dictionary<string, string> playerModes = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> pendingNames = new(StringComparer.Ordinal);
 
@@ -40,6 +41,9 @@ sealed class Relay(AndroidProof proof, IConfiguration config, ILogger<Relay> log
         foreach (var lobby in changed) SendRoster(lobby);
         Publish();
     }
+
+    internal sealed record RoomPresencePlayer(Guid UserId, string Network, string RoomId);
+    internal RoomPresencePlayer[] RoomPresence => Volatile.Read(ref roomPresence);
 
     internal LobbyListing[] Lobbies => Volatile.Read(ref listings);
     internal bool IsOnline(string id) => Volatile.Read(ref online).Contains(id);
@@ -246,6 +250,17 @@ sealed class Relay(AndroidProof proof, IConfiguration config, ILogger<Relay> log
             StringComparer.Ordinal));
         Volatile.Write(ref playerModes, members.Values.ToDictionary(member => member.User.Id,
             member => member.Slot == 1 ? "host" : "guest", StringComparer.Ordinal));
+        // A website account linked to multiple relay connections is ambiguous; do not
+        // publish an arbitrary room. The immutable snapshot is read off the UDP thread.
+        Volatile.Write(ref roomPresence, members.Values
+            .Where(member => member.User.WebsiteId is not null)
+            .GroupBy(member => member.User.WebsiteId.GetValueOrDefault())
+            .Where(group => group.Key != Guid.Empty && group.Count() == 1)
+            .Select(group =>
+            {
+                var member = group.Single();
+                return new RoomPresencePlayer(group.Key, member.Slot == 1 ? "host" : "guest", member.Room.Id);
+            }).ToArray());
     }
 
     private static void SendRoster(Lobby lobby)

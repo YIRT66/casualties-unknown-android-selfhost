@@ -29,6 +29,10 @@ builder.Services.AddSingleton<AndroidProof>();
 builder.Services.AddSingleton<Relay>();
 builder.Services.AddSingleton<RoomMusic>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<Relay>());
+if (browserLogin)
+    builder.Services.AddHostedService(provider => new RoomPresencePublisher(
+        provider.GetRequiredService<Relay>(), provider.GetRequiredService<IHttpClientFactory>(),
+        provider.GetRequiredService<ILogger<RoomPresencePublisher>>(), browserLoginSite, browserLoginKey));
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
