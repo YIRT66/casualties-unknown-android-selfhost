@@ -6,6 +6,7 @@ import android.app.*;
 import android.content.*;
 import android.graphics.*;
 import android.net.Uri;
+import android.view.*;
 import android.widget.*;
 import java.util.*;
 import org.json.*;
@@ -23,18 +24,73 @@ abstract class Member extends Shell {
 
   void login(boolean register) {
     page(register ? "注册账号" : "登录账号");
-    hint(register ? "验证邮箱并设置密码。" : "在自己的设备上登录，可记住本机。");
+    hint(register ? "使用邮箱创建联机账号" : "登录后即可授权游戏、修改昵称。");
     EditText email = field(register ? "邮箱" : "邮箱或用户名"), password = secret("密码");
     EditText username = register ? field("用户名（可选）") : null;
+    LinearLayout form = body;
+    LinearLayout mailBox = box(false), factorBox = box(false);
+    body = mailBox;
     EditText code = field("邮箱验证码");
-    link(
-        "发送邮箱验证码",
-        () ->
-            post(
-                "/auth/verification-code/send",
-                json("email", val(email), "purpose", register ? "register" : "login"),
-                j -> toast("请检查邮箱")));
-    EditText mfa = register ? null : field("2FA 动态码或备用码（如已开启）");
+    TextView send =
+        textAction(
+            "发送验证码",
+            () -> {
+              if (!val(email).contains("@")) {
+                email.setError("请填写邮箱地址");
+                email.requestFocus();
+                return;
+              }
+              post(
+                  "/auth/verification-code/send",
+                  json("email", val(email), "purpose", register ? "register" : "login"),
+                  j -> {
+                    toast("请查收邮件");
+                    code.requestFocus();
+                  });
+            });
+    mailBox.removeView(code);
+    LinearLayout codeRow = box(true);
+    stretch(codeRow, code);
+    codeRow.addView(send, dp(94), dp(48));
+    add(mailBox, codeRow, 4);
+    body = factorBox;
+    EditText mfa = field("验证器动态码或备用码");
+    body = form;
+    add(body, mailBox, 0);
+    add(body, factorBox, 0);
+    mailBox.setVisibility(register ? View.VISIBLE : View.GONE);
+    factorBox.setVisibility(View.GONE);
+    if (!register) {
+      TextView other = textAction("使用邮箱验证码", () -> {});
+      other.setVisibility(View.GONE);
+      add(body, other, 0);
+      other.setOnClickListener(
+          v -> {
+            boolean show = mailBox.getVisibility() != View.VISIBLE;
+            mailBox.setVisibility(show ? View.VISIBLE : View.GONE);
+            factorBox.setVisibility(show ? View.GONE : View.VISIBLE);
+            if (show) mfa.setText("");
+            else code.setText("");
+            other.setText(show ? "使用验证器动态码" : "使用邮箱验证码");
+          });
+      challenge =
+          j -> {
+            boolean factor = j.optBoolean("mfaRequired");
+            mailBox.setVisibility(factor ? View.GONE : View.VISIBLE);
+            factorBox.setVisibility(factor ? View.VISIBLE : View.GONE);
+            other.setVisibility(factor && j.optBoolean("emailAllowed") ? View.VISIBLE : View.GONE);
+            other.setText("使用邮箱验证码");
+            if (factor) code.setText("");
+            else mfa.setText("");
+            View panel = factor ? factorBox : mailBox;
+            Motion.enter(panel, 0, dp(10), 0);
+            panel.post(
+                () -> {
+                  (factor ? mfa : code).requestFocus();
+                  scroll.smoothScrollTo(0, form.getTop());
+                });
+          };
+    }
     String[] receipt = {null, null};
     if (register) {
       link(
@@ -90,9 +146,8 @@ abstract class Member extends Shell {
               });
         });
     if (!register) {
-      link("创建账号", () -> go(() -> login(true)));
-      link("忘记密码", () -> go(this::forgot));
-    } else link("返回登录", () -> reset(2));
+      pair("创建账号", () -> go(() -> login(true)), "忘记密码", () -> go(this::forgot));
+    } else link("返回登录", this::onBackPressed);
   }
 
   void forgot() {
@@ -120,30 +175,76 @@ abstract class Member extends Shell {
                 j -> reset(2)));
   }
 
-  void account() {
-    page("我的");
-    LinearLayout c = card();
-    line(c, admin() ? "管理员" : "玩家", 13, MINT);
-    line(c, name(), 23, WHITE);
-    line(c, get(user, "email"), 14, MUTED);
+  void identity(boolean editable) {
+    LinearLayout lane = box(true);
+    lane.setPadding(dp(16), dp(18), dp(16), dp(18));
+    lane.setBackground(shape(PANEL, 22));
+    add(body, lane, 9);
+    FrameLayout portrait = new FrameLayout(this);
+    portrait.setBackground(shape(soft, 30));
+    portrait.setClipToOutline(true);
+    ImageView pic = new ImageView(this);
+    pic.setImageResource(R.drawable.cu);
+    pic.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    portrait.addView(pic, FULL, FULL);
+    lane.addView(portrait, dp(56), dp(56));
+    LinearLayout info = box(false);
+    info.setPadding(dp(13), 0, dp(5), 0);
+    stretch(lane, info);
+    info.addView(single(name(), 19, WHITE, true));
+    info.addView(single(get(user, "email"), 13, MUTED, false));
+    if (editable) {
+      lane.addView(textAction("编辑", () -> go(this::profile)));
+      lane.setOnClickListener(v -> go(this::profile));
+      Motion.press(lane);
+    }
     String avatar = get(user, "avatarUrl");
     if (avatar.matches("/api/v1/avatars/[a-fA-F0-9-]+"))
-      fetch(avatar.substring(7), j -> image(c, get(j, "image"), 64));
-    if (admin()) row("管理后台", "管理用户与联机服务", () -> go(this::console));
-    row("编辑资料", "昵称、头像和个人简介", () -> go(this::profile));
-    row(
-        "账号安全",
-        user.optBoolean("mfaEnabled") ? "已开启二次验证" : "密码、二次验证与登录设备",
-        () -> go(this::security));
-    row("绑定 QQ", "查看绑定状态与验证指令", () -> go(this::qq));
-    row(
-        "入群验证",
-        user.optBoolean("groupVerificationRequired") ? "等待验证" : "查看官方群",
-        () -> go(this::group));
-    row("授权应用", "查看授权与撤销访问", () -> go(this::apps));
-    row("设置", "语言偏好与时区", () -> go(this::settings));
-    link("刷新账号信息", () -> getMe(2));
-    danger("退出登录", () -> post("/auth/logout", null, j -> {}));
+      fetch(
+          avatar.substring(7),
+          j -> {
+            byte[] b = android.util.Base64.decode(get(j, "image"), 0);
+            Bitmap bitmap = BitmapFactory.decodeByteArray(b, 0, b.length);
+            if (bitmap != null) pic.setImageBitmap(bitmap);
+          });
+  }
+
+  void rename() {
+    page("修改游戏昵称");
+    EditText n = field("游戏昵称", get(user, "displayName"), false);
+    n.setHint(get(user, "gameName"));
+    n.setSelection(n.length());
+    hint("新昵称会同步到游戏和个人资料。");
+    primary(
+        "保存昵称",
+        () -> {
+          if (val(n).isEmpty() || val(n).length() > 64) {
+            n.setError("请输入 1 至 64 个字符");
+            return;
+          }
+          patch(json("displayName", val(n)));
+        });
+  }
+
+  void account() {
+    page("我的");
+    identity(true);
+    shortcuts(
+        new String[] {"改昵称", "账号安全", "授权应用"},
+        () -> go(this::rename),
+        () -> go(this::security),
+        () -> go(this::apps));
+    if (admin()) row("管理后台", "", () -> go(this::console));
+    section("账号与绑定");
+    row("绑定 QQ", "", () -> go(this::qq));
+    row("入群验证", user.optBoolean("groupVerificationRequired") ? "等待验证" : "", () -> go(this::group));
+    row("二次验证", user.optBoolean("mfaEnabled") ? "已开启" : "未开启", () -> go(this::mfa));
+    row("账号设置", "", () -> go(this::settings));
+    pair(
+        "刷新资料",
+        () -> getMe(2),
+        "退出登录",
+        () -> confirm("退出当前账号？", get(user, "email"), () -> post("/auth/logout", null, j -> {})));
   }
 
   void command(JSONObject j, String info) {

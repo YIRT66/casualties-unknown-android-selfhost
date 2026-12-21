@@ -22,35 +22,74 @@ public final class MainActivity extends Admin {
     FrameLayout hero = new FrameLayout(this);
     hero.setBackground(shape(PANEL, 24));
     hero.setClipToOutline(true);
-    ImageView image = new ImageView(this);
+    ImageView image =
+        new ImageView(this) {
+          @Override
+          protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+            super.onSizeChanged(w, h, oldW, oldH);
+            if (getDrawable() == null) return;
+            int iw = getDrawable().getIntrinsicWidth(), ih = getDrawable().getIntrinsicHeight();
+            float scale = Math.max(w / (float) iw, h / (float) ih);
+            android.graphics.Matrix m = new android.graphics.Matrix();
+            m.setScale(scale, scale);
+            m.postTranslate(Math.min(0, w * .73f - iw * scale * .245f), (h - ih * scale) / 2);
+            setImageMatrix(m);
+          }
+        };
     image.setImageResource(R.drawable.hero);
-    image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    image.setScaleType(ImageView.ScaleType.MATRIX);
     hero.addView(image, FULL, FULL);
     Motion.zoom(image);
     LinearLayout caption = box(false);
     caption.setBackground(
         new GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[] {0x1010131d, 0x4610131d, 0xfa0c101c}));
-    caption.setGravity(Gravity.BOTTOM);
-    caption.setPadding(dp(20), 0, dp(20), dp(16));
-    caption.addView(label("C A S U A L T I E S   U N K N O W N", 11, 0xffdac9ff, true));
-    caption.addView(label(user == null ? "准备好出发了吗？" : "欢迎回来，" + name(), 23, 0xffffffff, true));
-    caption.addView(
-        label(
-            user == null ? "登录账号，开始联机" : "账号已连接   ·   " + get(user, "email"),
-            13,
-            0xffffffff,
-            false));
-    hero.addView(caption, FULL, FULL);
-    hero.setLayoutParams(new LinearLayout.LayoutParams(FULL, dp(220)));
-    body.addView(hero);
-    primary(user == null ? "登录或注册" : "授权游戏登录", () -> reset(user == null ? 2 : 1));
-    section("联机中心");
-    row("游戏下载", "Android  ·  获取最新正式版", () -> external(Api.HOST + "/downloads/android"));
-    row("小狗神秘小屋", "加入官方群，完成入群验证", () -> go(this::group));
-    row("联机指南", "首次登录与授权码使用方法", () -> go(this::guide));
-    if (admin()) row("管理后台", "账号、联机与朱墨", () -> go(this::console));
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            new int[] {0xf412101e, 0x99120e20, 0x15120e20}));
+    caption.setPadding(dp(20), dp(18), dp(20), dp(18));
+    ImageView word = new ImageView(this);
+    word.setImageResource(R.drawable.wordmark);
+    word.setScaleType(ImageView.ScaleType.FIT_START);
+    caption.addView(word, dp(124), dp(48));
+    TextView welcome = single(user == null ? "欢迎来到未知伤亡" : name(), 20, 0xffffffff, true);
+    welcome.setMaxWidth(dp(206));
+    add(caption, welcome, 12);
+    TextView play =
+        button(user == null ? "登录账号   ›" : "授权游戏登录   ›", LILAC, () -> reset(user == null ? 2 : 1));
+    play.setTextColor(0xff211634);
+    play.setBackground(shape(0xffd5c3ff, 24));
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(148), FIT);
+    lp.topMargin = dp(12);
+    caption.addView(play, lp);
+    hero.addView(caption, FULL, FIT);
+    add(body, hero, 8);
+    if (user != null && user.optBoolean("groupVerificationRequired"))
+      row("完成入群验证", "验证后即可授权游戏", () -> go(this::group));
+    if (user != null) {
+      shortcuts(
+          new String[] {"改昵称", "编辑资料", "账号安全", "游戏下载"},
+          () -> go(this::rename),
+          () -> go(this::profile),
+          () -> go(this::security),
+          () -> external(Api.HOST + "/downloads/android"));
+    } else {
+      shortcuts(
+          new String[] {"创建账号", "游戏下载", "入群验证"},
+          () -> go(() -> login(true)),
+          () -> external(Api.HOST + "/downloads/android"),
+          () -> go(this::group));
+    }
+    if (admin()) {
+      section("管理快捷入口");
+      shortcuts(
+          new String[] {"用户管理", "在线玩家", "封禁申诉", "朱墨"},
+          () -> go(() -> listing("用户管理", "users", "", 0)),
+          () -> go(() -> listing("在线玩家", "game-presence", "", 0)),
+          () -> go(() -> listing("封禁申诉", "ban-appeals", "", 0)),
+          () -> go(this::bot));
+    }
+    section("联机与社区");
+    row("小狗神秘小屋", "官方 QQ 群  ·  1137267117", () -> go(this::group));
+    row("联机指南", "首次登录与游戏授权", () -> go(this::guide));
   }
 
   void guide() {
@@ -87,7 +126,7 @@ public final class MainActivity extends Admin {
                     hint("感谢你对未知伤亡的支持。");
                     fetch("/support/wechat.png", j -> picture(get(j, "image"), 280));
                   }));
-    section("未知伤亡账号  ·  2.0.1");
+    section("未知伤亡账号  ·  2.1.0");
     hint("Android 原生客户端");
   }
 
@@ -117,16 +156,40 @@ public final class MainActivity extends Admin {
 
   void authorize() {
     page("游戏授权");
-    LinearLayout p = card();
-    line(p, "当前登录账号", 13, MINT);
-    line(p, name(), 22, WHITE);
-    line(p, get(user, "email"), 14, MUTED);
-    section("输入游戏中的授权码");
-    hint("请保持网络不变。只使用自己游戏里生成的码，切勿代他人授权。");
-    EditText code = field("12 位授权码");
+    identity(false);
+    section("输入游戏里的 12 位授权码");
+    EditText code = new EditText(this);
     code.setHint("ABCD-EF01-2345");
     code.setTextSize(21);
+    code.setTypeface(android.graphics.Typeface.MONOSPACE);
+    code.setTextColor(WHITE);
+    code.setHintTextColor(MUTED);
     code.setGravity(Gravity.CENTER);
+    code.setSingleLine(true);
+    code.setBackground(shape(PANEL, 18));
+    code.setMinHeight(dp(72));
+    add(body, code, 12);
+    TextView paste =
+        textAction(
+            "粘贴授权码",
+            () -> {
+              android.content.ClipData clip =
+                  getSystemService(android.content.ClipboardManager.class).getPrimaryClip();
+              if (clip == null || clip.getItemCount() == 0 || clip.getItemAt(0).getText() == null) {
+                toast("请先复制游戏中的授权码");
+                return;
+              }
+              String value = pairCode(clip.getItemAt(0).getText().toString());
+              if (value == null) {
+                toast("剪贴板中没有有效授权码");
+                return;
+              }
+              code.setText(
+                  value.substring(0, 4) + "-" + value.substring(4, 8) + "-" + value.substring(8));
+              code.setSelection(code.length());
+            });
+    add(body, paste, 1);
+    hint("仅授权自己的游戏。请保持网络不变，3 分钟内完成。");
     primary(
         "核对并授权",
         () -> {

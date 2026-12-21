@@ -18,6 +18,9 @@ import org.json.*;
 
 abstract class Shell extends Activity {
   abstract boolean admin();
+
+  abstract void console();
+
   int BG, PANEL, LILAC, WHITE, MUTED, MINT, RED, edge, soft;
   boolean light;
   ImageView backdrop;
@@ -25,14 +28,14 @@ abstract class Shell extends Activity {
 
   void palette() {
     light = getPreferences(0).getBoolean("light", false);
-    BG = light ? 0xfff6f5f7 : 0xff101016;
+    BG = light ? 0xfff5f5fa : 0xff101018;
     WHITE = light ? 0xff1b1921 : 0xfff7f6fa;
-    PANEL = light ? 0xfaffffff : 0xf01b1a21;
+    PANEL = light ? 0xffffffff : 0xff1d1d29;
     MUTED = light ? 0xff686373 : 0xffb1acbf;
-    LILAC = light ? 0xff6741ac : 0xffc9b6ff;
+    LILAC = light ? 0xff6045c7 : 0xffc6b4ff;
     MINT = light ? 0xff6741ac : 0xffdac9ff;
     RED = light ? 0xffad2945 : 0xffffa9af;
-    edge = light ? 0x20271f3f : 0x22ffffff;
+    edge = light ? 0x11271f3f : 0x13ffffff;
     soft = light ? 0xffefedf6 : 0xff2b2836;
   }
 
@@ -129,13 +132,13 @@ abstract class Shell extends Activity {
   }
 
   TextView button(String s, int color, Runnable r) {
-    TextView v = label(s, 15, color == LILAC ? BG : color, true);
+    TextView v = label(s, 15, color == LILAC ? (light ? Color.WHITE : 0xff201235) : color, true);
     v.setGravity(Gravity.CENTER);
     v.setMinHeight(dp(49));
     v.setBackground(
         new RippleDrawable(
             android.content.res.ColorStateList.valueOf(0x387b69eb),
-            shape(color == LILAC ? WHITE : soft, 24),
+            shape(color == LILAC ? LILAC : soft, 16),
             null));
     Motion.press(v);
     v.setOnClickListener(x -> r.run());
@@ -158,24 +161,126 @@ abstract class Shell extends Activity {
     add(body, button(s, RED, () -> confirm(s, "操作可能影响账号访问。确认继续？", r)), 10);
   }
 
-  void row(String title, String detail, Runnable r) {
-    LinearLayout row = box(true);
-    row.setBackground(
+  LinearLayout groupBox;
+  Consumer<JSONObject> challenge;
+
+  TextView single(String text, int size, int ink, boolean bold) {
+    TextView v = label(text, size, ink, bold);
+    v.setSingleLine(true);
+    v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    return v;
+  }
+
+  TextView textAction(String title, Runnable tap) {
+    TextView v = label(title, 14, LILAC, true);
+    v.setGravity(Gravity.CENTER);
+    v.setMinHeight(dp(46));
+    v.setOnClickListener(view -> tap.run());
+    Motion.press(v);
+    return v;
+  }
+
+  void pair(String left, Runnable first, String right, Runnable second) {
+    LinearLayout lane = box(true);
+    stretch(lane, textAction(left, first));
+    View rule = new View(this);
+    rule.setBackgroundColor(edge);
+    lane.addView(rule, dp(1), dp(16));
+    stretch(lane, textAction(right, second));
+    add(body, lane, 5);
+  }
+
+  int tint(String title) {
+    int[] colors =
+        light
+            ? new int[] {
+              0xff2864bd,
+              0xff087b72,
+              0xffac6615,
+              0xff2870c3,
+              0xff6840c4,
+              0xff9953ad,
+              0xffb15b24,
+              0xff4166b7,
+              0xff10786b,
+              0xffc04671
+            }
+            : new int[] {
+              0xff91c2ff,
+              0xff72dfce,
+              0xffffc780,
+              0xff92caff,
+              0xffc6afff,
+              0xffe1aaff,
+              0xffffb482,
+              0xffa6beff,
+              0xff77ddce,
+              0xffff98b9
+            };
+    return colors[Design.index(title)];
+  }
+
+  void shortcuts(String[] names, Runnable... taps) {
+    LinearLayout lane = box(true);
+    lane.setBackground(shape(PANEL, 21));
+    lane.setPadding(dp(4), dp(10), dp(4), dp(6));
+    for (int i = 0; i < names.length; i++) {
+      LinearLayout cell = box(false);
+      cell.setGravity(Gravity.CENTER);
+      String title = names[i];
+      Runnable tap = taps[i];
+      ImageView icon = Design.icon(this, title, tint(title));
+      cell.addView(icon, dp(41), dp(41));
+      TextView t = label(title, 13, WHITE, true);
+      t.setGravity(Gravity.CENTER);
+      t.setPadding(0, dp(6), 0, dp(4));
+      cell.addView(t);
+      cell.setOnClickListener(v -> tap.run());
+      Motion.press(cell);
+      stretch(lane, cell);
+    }
+    add(body, lane, 12);
+    revealCard(lane);
+  }
+
+  void row(String title, String detail, Runnable tap) {
+    if (groupBox == null || body.getChildAt(body.getChildCount() - 1) != groupBox) {
+      groupBox = box(false);
+      groupBox.setBackground(shape(PANEL, 20));
+      groupBox.setClipToOutline(true);
+      add(body, groupBox, 9);
+      revealCard(groupBox);
+    } else {
+      View rule = new View(this);
+      rule.setBackgroundColor(edge);
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(FULL, 1);
+      lp.setMargins(dp(60), 0, dp(16), 0);
+      groupBox.addView(rule, lp);
+    }
+    LinearLayout lane = box(true);
+    lane.setMinimumHeight(dp(58));
+    lane.setPadding(dp(14), dp(8), dp(14), dp(8));
+    lane.setBackground(
         new RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x336a68ff), shape(PANEL, 16), null));
-    row.setPadding(dp(16), dp(10), dp(16), dp(10));
-    ImageView ic = Design.icon(this, title, LILAC);
-    row.addView(ic, dp(40), dp(40));
-    LinearLayout col = box(false);
-    col.setPadding(dp(13), 0, dp(5), 0);
-    stretch(row, col);
-    col.addView(label(title, 16, WHITE, true));
-    if (!detail.isEmpty()) col.addView(label(detail, 13, MUTED, false));
-    row.addView(label(" ›", 24, LILAC, false));
-    row.setOnClickListener(v -> r.run());
-    add(body, row, 9);
-    Motion.press(row);
-    revealCard(row);
+            android.content.res.ColorStateList.valueOf(0x266a68ff),
+            shape(0x00000000, 0),
+            shape(Color.WHITE, 0)));
+    ImageView icon = Design.icon(this, title, tint(title));
+    icon.setPadding(dp(7), dp(7), dp(7), dp(7));
+    lane.addView(icon, dp(35), dp(35));
+    LinearLayout copy = box(false);
+    copy.setPadding(dp(11), 0, dp(6), 0);
+    stretch(lane, copy);
+    copy.addView(label(title, 15, WHITE, true));
+    if (!detail.isEmpty()) {
+      TextView sub = label(detail, 12, MUTED, false);
+      sub.setPadding(0, 0, 0, dp(2));
+      copy.addView(sub);
+    }
+    lane.addView(label("›", 22, MUTED, false));
+    lane.setOnClickListener(v -> tap.run());
+    Motion.press(lane);
+    groupBox.addView(lane, FULL, FIT);
   }
 
   EditText field(String name, String initial, boolean secret) {
@@ -189,6 +294,9 @@ abstract class Shell extends Activity {
             | (secret
                 ? InputType.TYPE_TEXT_VARIATION_PASSWORD
                 : InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
+    if (name.contains("邮箱") && !name.contains("码"))
+      e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+    if (name.equals("邮箱验证码")) e.setInputType(InputType.TYPE_CLASS_NUMBER);
     e.setText(initial);
     e.setContentDescription(name);
     e.setHintTextColor(MUTED);
@@ -199,7 +307,25 @@ abstract class Shell extends Activity {
         (v, focus) -> input.setStroke(dp(focus ? 2 : 1), focus ? LILAC : edge));
     e.setPadding(dp(14), dp(12), dp(14), dp(12));
     e.setMinHeight(dp(50));
-    add(body, e, 4);
+    if (secret && name.equals("密码")) {
+      FrameLayout wrap = new FrameLayout(this);
+      e.setPadding(dp(14), dp(12), dp(64), dp(12));
+      wrap.addView(e, FULL, FIT);
+      TextView toggle = label("显示", 13, LILAC, true);
+      toggle.setGravity(Gravity.CENTER);
+      toggle.setOnClickListener(
+          x -> {
+            boolean hidden = e.getTransformationMethod() != null;
+            e.setTransformationMethod(
+                hidden ? null : android.text.method.PasswordTransformationMethod.getInstance());
+            toggle.setText(hidden ? "隐藏" : "显示");
+            e.setSelection(e.length());
+          });
+      wrap.addView(
+          toggle,
+          new FrameLayout.LayoutParams(dp(60), dp(48), Gravity.END | Gravity.CENTER_VERTICAL));
+      add(body, wrap, 4);
+    } else add(body, e, 4);
     return e;
   }
 
@@ -324,77 +450,66 @@ abstract class Shell extends Activity {
     busy.setVisibility(View.INVISIBLE);
     content.removeAllViews();
     scroll.scrollTo(0, 0);
-    boolean auth = tab == 1 || user == null && tab == 2;
+    groupBox = null;
+    challenge = null;
+    boolean auth = title.equals("登录账号") || title.equals("注册账号") || title.equals("重置密码");
+    boolean home = title.equals("未知伤亡");
     backdrop.setVisibility(auth ? View.VISIBLE : View.GONE);
     LinearLayout brand = box(true);
-    ImageView mark = new ImageView(this);
-    mark.setImageResource(R.drawable.cu);
-    brand.addView(mark, dp(34), dp(34));
+    if (history.size() > 1) {
+      TextView back = label("‹", 32, auth ? Color.WHITE : WHITE, true);
+      back.setContentDescription("返回");
+      back.setMinWidth(dp(42));
+      back.setMinHeight(dp(46));
+      back.setOnClickListener(v -> onBackPressed());
+      brand.addView(back);
+    } else if (home || auth) {
+      ImageView mark = new ImageView(this);
+      mark.setImageResource(R.drawable.cu);
+      brand.addView(mark, dp(36), dp(36));
+    }
     if (auth) {
       ImageView word = new ImageView(this);
       word.setImageResource(R.drawable.wordmark);
       word.setPadding(dp(8), 0, 0, 0);
-      brand.addView(word, dp(115), dp(42));
+      brand.addView(word, dp(118), dp(44));
       stretch(brand, new View(this));
-    } else stretch(brand, label("  未知伤亡联机版", 16, WHITE, true));
-    TextView theme = label(light ? "☾" : "☀", 21, auth ? 0xffffffff : LILAC, false);
-    theme.setGravity(Gravity.CENTER);
-    theme.setContentDescription("切换明暗主题");
-    theme.setBackground(shape(auth ? 0x40ffffff : soft, 24));
-    theme.setOnClickListener(
-        v -> {
-          if (!writing) {
-            getPreferences(0).edit().putBoolean("light", !light).apply();
-            recreate();
-          }
-        });
-    brand.addView(theme, dp(42), dp(42));
+    } else {
+      TextView t = single(home ? "  未知伤亡" : title, home ? 19 : 23, WHITE, true);
+      t.setGravity(Gravity.CENTER_VERTICAL);
+      t.setMinHeight(dp(46));
+      stretch(brand, t);
+    }
+    if (home && admin()) {
+      TextView adminLink = textAction("管理后台", () -> go(this::console));
+      adminLink.setPadding(0, 0, dp(14), 0);
+      brand.addView(adminLink);
+    }
+    if (history.size() == 1 && !auth) {
+      TextView theme = label(light ? "☾" : "☀", 21, LILAC, false);
+      theme.setGravity(Gravity.CENTER);
+      theme.setContentDescription("切换明暗主题");
+      theme.setBackground(shape(PANEL, 22));
+      theme.setOnClickListener(
+          v -> {
+            if (!writing) {
+              getPreferences(0).edit().putBoolean("light", !light).apply();
+              recreate();
+            }
+          });
+      brand.addView(theme, dp(42), dp(42));
+    }
     add(content, brand, 0);
     body = box(false);
-    add(content, body, auth ? 26 : 12);
+    add(content, body, auth ? 34 : 4);
     if (auth) {
       body.setBackground(shape(PANEL, 28));
-      body.setPadding(dp(20), dp(20), dp(20), dp(24));
-      body.setElevation(dp(6));
+      body.setPadding(dp(21), dp(21), dp(21), dp(16));
+      body.setElevation(dp(5));
+      body.addView(label(title, 25, WHITE, true));
     }
     getSystemService(android.view.inputmethod.InputMethodManager.class)
-        .hideSoftInputFromWindow(body.getWindowToken(), 0);
-    LinearLayout head = box(true);
-    if (history.size() > 1) {
-      TextView back = label("‹", 30, LILAC, true);
-      back.setContentDescription("返回");
-      back.setMinWidth(dp(44));
-      back.setOnClickListener(v -> onBackPressed());
-      head.addView(back);
-    }
-    if (auth) {
-      TextView header = label(title, 25, WHITE, true);
-      header.setGravity(Gravity.CENTER);
-      stretch(head, header);
-      if (history.size() > 1) head.addView(new View(this), dp(44), dp(1));
-      add(body, head, 3);
-    } else if (!title.equals("未知伤亡")) {
-      GradientDrawable grid = (GradientDrawable) Design.grid(this);
-      grid.setCornerRadius(dp(18));
-      head.setBackground(grid);
-      head.setPadding(dp(15), dp(15), dp(15), dp(15));
-      head.setClipToOutline(true);
-      if (history.size() > 1) ((TextView) head.getChildAt(0)).setTextColor(0xffffffff);
-      head.addView(Design.icon(this, title, 0xffffffff), dp(44), dp(44));
-      LinearLayout titles = box(false);
-      titles.setPadding(dp(12), 0, 0, 0);
-      titles.addView(
-          label(
-              title.contains("验证器") || title.equals("二次验证")
-                  ? "2FA  ·  TOTP"
-                  : admin() && tab != 1 ? "CU  /  ADMIN" : "CU  /  ACCOUNT",
-              11,
-              0xffdbe8ff,
-              true));
-      titles.addView(label(title, 21, 0xffffffff, true));
-      stretch(head, titles);
-      add(body, head, 0);
-    }
+        .hideSoftInputFromWindow(scroll.getWindowToken(), 0);
     Motion.enter(body, direction * dp(30), direction == 0 ? dp(12) : 0, 0);
     direction = 0;
     bar.removeAllViews();
@@ -410,7 +525,11 @@ abstract class Shell extends Activity {
       v.setGravity(Gravity.CENTER);
       v.setMinHeight(dp(58));
       if (i == tab) v.setBackground(shape(soft, 19));
-      v.setOnClickListener(x -> reset(index));
+      v.setOnClickListener(
+          x -> {
+            if (index == tab && history.size() == 1) scroll.smoothScrollTo(0, 0);
+            else reset(index);
+          });
       stretch(bar, v);
       Motion.press(v);
       if (i == tab && previousTab != tab) Motion.select(v, dp(5));
@@ -455,7 +574,10 @@ abstract class Shell extends Activity {
     bp.setMargins(dp(12), dp(5), dp(12), dp(10));
     layout.addView(bar, bp);
     FrameLayout frame = new FrameLayout(this);
-    frame.setBackgroundColor(BG);
+    frame.setBackground(
+        new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] {light ? 0xffe9e5ff : 0xff252038, BG, BG, BG}));
     layout.setBackgroundColor(0);
     backdrop = new ImageView(this);
     backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -533,6 +655,13 @@ abstract class Shell extends Activity {
                 }
                 if (response.has("_http")) {
                   String code = get(response, "code");
+                  if (path.equals("/auth/login")
+                      && challenge != null
+                      && (response.optBoolean("mfaRequired")
+                          || code.equals("email_code_required"))) {
+                    challenge.accept(response);
+                    return;
+                  }
                   if (code.equals("session_expired")) {
                     user = null;
                     reset(2);

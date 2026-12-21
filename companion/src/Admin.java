@@ -186,25 +186,37 @@ abstract class Admin extends Member {
       return;
     }
     page("管理后台");
-    LinearLayout stats = card();
-    line(stats, "服务概览", 14, MINT);
+    LinearLayout metrics = box(true);
+    metrics.setPadding(dp(5), dp(15), dp(5), dp(15));
+    metrics.setBackground(shape(PANEL, 20));
+    add(body, metrics, 9);
+    TextView[] values = new TextView[3];
+    String[] names = {"总用户", "今日活跃", "24h 事件"};
+    for (int n = 0; n < 3; n++) {
+      LinearLayout cell = box(false);
+      cell.setGravity(android.view.Gravity.CENTER);
+      values[n] = single("—", 21, n == 1 ? LILAC : WHITE, true);
+      cell.addView(values[n]);
+      cell.addView(label(names[n], 12, MUTED, false));
+      stretch(metrics, cell);
+    }
+    TextView summary = line(body, "正在读取服务状态…", 12, MUTED);
     fetch(
         A + "stats",
         j -> {
-          JSONObject u = j.optJSONObject("users");
-          line(
-              stats, get(u, "total") + " 位用户   ·   " + get(u, "active_today") + " 今日活跃", 19, WHITE);
-          line(
-              stats,
-              "已验证 " + get(u, "verified") + "    24 小时事件 " + get(j, "auditEvents24h"),
-              13,
-              MUTED);
-          if (j.optJSONObject("mail") != null)
-            line(
-                stats,
-                "邮件    " + describe(j.optJSONObject("mail")).replace("\n", "    "),
-                13,
-                MUTED);
+          JSONObject u = j.optJSONObject("users"), mail = j.optJSONObject("mail");
+          values[0].setText(get(u, "total"));
+          values[1].setText(get(u, "active_today"));
+          values[2].setText(get(j, "auditEvents24h"));
+          summary.setText(
+              "已验证 "
+                  + get(u, "verified")
+                  + "    邮件已发 "
+                  + get(mail, "sent")
+                  + "    排队 "
+                  + get(mail, "queued")
+                  + "    失败 "
+                  + get(mail, "failed"));
         });
     section("账号与审核");
     row("用户管理", "搜索、封禁、解锁与会话控制", () -> go(() -> listing("用户管理", "users", "", 0)));
@@ -243,7 +255,23 @@ abstract class Admin extends Member {
               audit ? "事件名称" : "搜索玩家" + (kind.equals("users") ? "（QQ 号请加 qq:）" : ""),
               filter,
               false);
-      primary("查询", () -> go(() -> listing(title, kind, val(q), 0)));
+      Runnable search =
+          () -> {
+            String term = val(q);
+            go(() -> listing(title, kind, term, 0));
+          };
+      q.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+      q.setOnEditorActionListener(
+          (v, action, e) -> {
+            if (action != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
+            search.run();
+            return true;
+          });
+      body.removeView(q);
+      LinearLayout searchBox = box(true);
+      stretch(searchBox, q);
+      searchBox.addView(textAction("搜索", search), dp(64), dp(50));
+      add(body, searchBox, 3);
     }
     String path = (guard ? "/guard/bans" : A + kind) + "?offset=" + offset;
     if (!appeals && !trials) path += "&limit=20";
