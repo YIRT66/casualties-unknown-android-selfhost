@@ -19,6 +19,77 @@ import org.json.*;
 abstract class Shell extends Activity {
   abstract boolean admin();
 
+  boolean restricted(String path) {
+    String route = path.split("[?]", 2)[0];
+    if (route.equals("/admin/my-events") || route.equals("/guard/me")) return false;
+    return route.startsWith("/admin/")
+        || route.startsWith("/guard/")
+        || route.startsWith("/embed/clients");
+  }
+
+  boolean allowAdmin() {
+    if (admin()) return true;
+    reset(user == null ? 0 : 2);
+    return false;
+  }
+
+  private boolean paused;
+
+  @Override
+  protected void onPause() {
+    paused = true;
+    if (admin()) frame.setVisibility(View.INVISIBLE);
+    super.onPause();
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    if (paused && user != null) {
+      String id = get(user, "id");
+      boolean privileged = admin();
+      worker.execute(
+          () -> {
+            JSONObject response;
+            try {
+              response = api.call("/auth/me", "GET", null);
+            } catch (Exception unavailable) {
+              response = new JSONObject();
+            }
+            JSONObject me = response.optJSONObject("user");
+            int http = response.optInt("_http");
+            runOnUiThread(
+                () -> {
+                  if (isDestroyed() || paused) return;
+                  if (user != null && id.equals(get(user, "id"))) {
+                    if (me == null && (privileged || http == 401 || http == 403)) {
+                      user = null;
+                      writing = false;
+                      clearLocal();
+                      reset(2);
+                      toast("无法确认账号权限，请重新登录");
+                    } else if (me != null
+                        && (!id.equals(get(me, "id"))
+                            || !get(user, "role").equals(get(me, "role")))) {
+                      clearLocal();
+                      user = me;
+                      writing = false;
+                      reset(2);
+                    } else if (me != null
+                        && user.optBoolean("groupVerificationRequired")
+                        && !me.optBoolean("groupVerificationRequired")) {
+                      user = me;
+                      if (!writing) reset(tab);
+                      toast("入群验证已通过");
+                    }
+                  }
+                  frame.setVisibility(View.VISIBLE);
+                });
+          });
+    } else frame.setVisibility(View.VISIBLE);
+    paused = false;
+  }
+
   abstract void console();
 
   int BG, PANEL, LILAC, WHITE, MUTED, MINT, RED, edge, soft;
@@ -834,6 +905,8 @@ abstract class Shell extends Activity {
   }
 
   void request(String path, String method, Object data, Consumer<JSONObject> done) {
+    boolean privileged = restricted(path);
+    if (privileged && !allowAdmin()) return;
     boolean write = !method.equals("GET");
     if (writing) return;
     int ticket = generation;
@@ -881,6 +954,14 @@ abstract class Shell extends Activity {
                 }
                 if (response.has("_http")) {
                   String code = get(response, "code");
+                  if (privileged && response.optInt("_http") == 403) {
+                    user = null;
+                    clearLocal();
+                    reset(2);
+                    getMe(2);
+                    toast("管理操作被拒绝，已退出后台");
+                    return;
+                  }
                   if (path.equals("/auth/login")
                       && challenge != null
                       && (response.optBoolean("mfaRequired")

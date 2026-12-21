@@ -1,4 +1,4 @@
-# 未知伤亡账号 2.2.0 · Android 原生预览版
+# 未知伤亡账号 2.3.0 · Android 原生预览版
 
 点击顶部放大镜查找功能。支持固定标题栏、滑动导航指示器、资料草稿、授权码分组输入和管理列表筛选。草稿仅在当前应用会话中保留。
 Android 7.0 及以上。原生 Android 视图绘制界面，使用官网游戏素材、明暗配色和圆角卡片。账号操作通过 HTTPS 调用服务端 API。游戏文件下载与 QQ 好友链接由系统打开。
@@ -13,3 +13,10 @@ Android 7.0 及以上。原生 Android 视图绘制界面，使用官网游戏�
 ## 构建
 
 包名为 `com.yirt66.cu.account`。使用 JDK 21、Android SDK Platform 35、Build Tools 35.0.0、Bash、curl 和 zip。在本目录设置 ANDROID_HOME、CU_KEYSTORE（私有签名库路径）和 CU_STORE_PASS（密钥与库使用同一密码），密钥别名为 cu-account。执行 `bash build.sh`，已签名的 APK 位于 bin/。构建时下载 [ZXing Core 3.5.3](https://github.com/zxing/zxing) 用于生成验证器二维码，使用 Apache License 2.0。签名材料请勿提交。
+
+## 2.3.0
+
+- 账号检查与帮助在客户端内可用。仅管理员可进入后台及管理搜索结果。服务端逐次核对当前角色。
+- 管理员在「管理后台 → 手动确认在群」查找用户，先核对 QQ 群成员身份再确认。用户可直接刷新验证状态。
+- 「更多 → 版本更新」提供手动检查、自动检查和非计费网络预下载。打开或返回前台时每 6 小时自动检查 GitHub 的 account-apk 分支。系统确认安装前，客户端核对文件摘要、包名、版本和签名。
+- 维护者发布新版时，递增清单版本、同步构建文件名，用同一密钥构建。运行 `bash publish-update.sh "本版更新说明"` 将 APK 与 update.json 一起推送至 GitHub 更新分支。脚本需要 Python 3 和 Git 写入权限。独立发布 GitHub Release 不会改变应用内更新源。

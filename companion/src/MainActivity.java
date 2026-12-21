@@ -8,6 +8,37 @@ import android.widget.*;
 import org.json.*;
 
 public final class MainActivity extends Admin {
+  Updates updates;
+
+  @Override
+  public void onCreate(android.os.Bundle state) {
+    updates = new Updates(this);
+    super.onCreate(state);
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    updates.foreground();
+  }
+
+  void updatePage() {
+    updates.page();
+  }
+
+  void help() {
+    page("帮助与常见问题");
+    section("朱墨没回复怎么办？");
+    hint("加入官方群后，联系管理员核对账号。管理员手动确认后，在入群验证页刷新状态，无需再生成指令。");
+    link("前往入群验证", () -> go(this::group));
+    section("授权码怎么用？");
+    hint("只使用自己游戏中生成的 12 位码。保持网络不变，授权后切回游戏。过期或换网后请重新生成。");
+    link("查看联机指南", () -> go(this::guide));
+    section("怎样更新客户端？");
+    hint("版本更新仅下载账号应用。Android 弹窗确认安装后，会保留已安装版本的账号数据。");
+    link("检查版本", () -> go(this::updatePage));
+  }
+
   @Override
   void root(int index) {
     if (index == 0) home();
@@ -120,7 +151,7 @@ public final class MainActivity extends Admin {
     row("入群验证", "小狗神秘小屋  ·  1137267117", () -> go(this::group));
     row("联机指南", "下载与登录帮助", () -> go(this::guide));
     row("邮件服务", "查看验证码发送余量", () -> go(() -> report("邮件服务", "/auth/verification-code/quota")));
-    row("开发者中心", "接入指南和接口示例", () -> go(this::developer));
+    if (admin()) row("开发者中心", "接入指南和接口示例", () -> go(this::developer));
     if (user != null)
       row(
           "支持作者",
@@ -132,11 +163,13 @@ public final class MainActivity extends Admin {
                     hint("感谢你对未知伤亡的支持。");
                     fetch("/support/wechat.png", j -> picture(get(j, "image"), 280));
                   }));
-    section("未知伤亡账号  ·  2.2.0");
-    hint("Android 原生客户端");
+    section("帮助与更新");
+    row("帮助与常见问题", "入群、联机与版本更新", () -> go(this::help));
+    row("版本更新", "当前版本  v" + updates.version() + "  ·  GitHub", () -> go(this::updatePage));
   }
 
   void developer() {
+    if (!allowAdmin()) return;
     page("开发者中心");
     section("API 地址");
     copyable(card(), Api.BASE);

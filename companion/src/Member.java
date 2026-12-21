@@ -197,6 +197,10 @@ abstract class Member extends Shell {
     info.addView(single(name(), 19, WHITE, true));
     info.addView(single(get(user, "email"), 13, MUTED, false));
     if (editable) {
+      TextView role = label(admin() ? "管理员" : "普通用户", 12, LILAC, true);
+      role.setBackground(shape(soft, 9));
+      role.setPadding(dp(8), dp(2), dp(8), dp(2));
+      info.addView(role, new LinearLayout.LayoutParams(FIT, FIT));
       lane.addView(textAction("编辑", () -> go(this::profile)));
       lane.setOnClickListener(v -> go(this::profile));
       Motion.press(lane);
@@ -240,6 +244,7 @@ abstract class Member extends Shell {
         () -> go(this::security),
         () -> go(this::apps));
     if (admin()) row("管理后台", "", () -> go(this::console));
+    row("账号检查", "查看验证状态、登录设备和安全建议", () -> go(this::health));
     section("账号与绑定");
     row("绑定 QQ", "", () -> go(this::qq));
     row("入群验证", user.optBoolean("groupVerificationRequired") ? "等待验证" : "", () -> go(this::group));
@@ -250,6 +255,50 @@ abstract class Member extends Shell {
         () -> getMe(2),
         "退出登录",
         () -> confirm("退出当前账号？", get(user, "email"), () -> post("/auth/logout", null, j -> {})));
+  }
+
+  void health() {
+    page("账号检查");
+    if (user == null) {
+      reset(2);
+      return;
+    }
+    LinearLayout c = card();
+    boolean verified = user.optBoolean("emailVerified"),
+        factor = user.optBoolean("mfaEnabled"),
+        required = user.optBoolean("groupVerificationRequired");
+    line(c, name(), 19, WHITE);
+    line(c, admin() ? "管理员" : "普通用户", 14, LILAC);
+    section("验证状态");
+    row("邮箱验证", verified ? "已验证" : "建议先验证邮箱", () -> go(this::email));
+    row("二次验证", factor ? "已开启 · 管理备用码" : "未开启 · 绑定验证器", () -> go(this::mfa));
+    row("入群验证", required ? "等待验证" : "无需额外操作", () -> go(this::group));
+    section("登录安全");
+    row(
+        "登录设备",
+        "检查并移除不认识的设备",
+        () -> go(() -> accessList("登录设备", "/auth/devices", "devices", "id")));
+    row(
+        "活动会话",
+        "查看其他设备上的登录",
+        () -> go(() -> accessList("活动会话", "/auth/sessions", "sessions", "familyId")));
+    row("安全记录", "查看个人账号活动", () -> go(() -> report("安全记录", "/admin/my-events")));
+    primary(
+        "刷新状态",
+        () ->
+            fetch(
+                "/auth/me",
+                j -> {
+                  JSONObject fresh = j.optJSONObject("user");
+                  if (!get(fresh, "role").equals(get(user, "role"))) {
+                    user = fresh;
+                    clearLocal();
+                    reset(2);
+                  } else {
+                    user = fresh;
+                    reload();
+                  }
+                }));
   }
 
   void command(JSONObject j, String info) {
@@ -286,6 +335,20 @@ abstract class Member extends Shell {
       section("无需重复验证");
       return;
     }
+    hint("朱墨未响应时，请联系管理员核实群成员身份。确认后直接刷新即可。");
+    link(
+        "刷新验证状态",
+        () ->
+            fetch(
+                "/auth/me",
+                j -> {
+                  user = j.optJSONObject("user");
+                  if (user.optBoolean("groupVerificationRequired")) toast("暂未通过，请稍后再试");
+                  else {
+                    toast("已通过入群验证");
+                    reset(tab == 1 ? 1 : 2);
+                  }
+                }));
     primary(
         "生成验证指令",
         () ->

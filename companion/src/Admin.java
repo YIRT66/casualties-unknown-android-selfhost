@@ -160,6 +160,7 @@ abstract class Admin extends Member {
 
   @Override
   void report(String title, String path) {
+    if (restricted(path) && !allowAdmin()) return;
     page(title);
     fetch(
         path,
@@ -220,6 +221,7 @@ abstract class Admin extends Member {
                   + get(mail, "failed"));
         });
     section("账号与审核");
+    row("手动确认在群", "找到账号，核对官方群成员后确认", () -> go(() -> listing("入群核实", "users", "", 0)));
     row("用户管理", "搜索、封禁、解锁与会话控制", () -> go(() -> listing("用户管理", "users", "", 0)));
     row("封禁申诉", "审核与处理历史", () -> go(() -> listing("封禁申诉", "ban-appeals", "", 0)));
     entry("QQ 绑定封禁", A + "qq-binding-bans");
@@ -240,10 +242,12 @@ abstract class Admin extends Member {
   }
 
   void listing(String title, String kind, String filter, int offset) {
+    if (!allowAdmin()) return;
     listing(title, kind, filter, offset, "");
   }
 
   private void listing(String title, String kind, String filter, int offset, String scope) {
+    if (!allowAdmin()) return;
     page(title);
     boolean appeals = kind.equals("ban-appeals"),
         trials = kind.equals("game-trials"),
@@ -407,6 +411,7 @@ abstract class Admin extends Member {
   }
 
   void person(String id) {
+    if (!allowAdmin()) return;
     page("用户详情");
     String path = A + "users/" + id;
     fetch(
@@ -415,6 +420,30 @@ abstract class Admin extends Member {
           JSONObject who = j.optJSONObject("user");
           if (who == null) return;
           section(first(who, "displayName", "gameName", "email"));
+          if ("user".equals(get(who, "role")) && "active".equals(get(j, "status"))) {
+            LinearLayout groupCard = card();
+            line(groupCard, "官方群验证", 17, WHITE);
+            if (j.optBoolean("groupApproved")) line(groupCard, "✓ 已通过入群验证", 14, MINT);
+            else {
+              line(groupCard, "请先在 QQ 群核对成员与账号，再手动确认。", 14, MUTED);
+              action(
+                  groupCard,
+                  "手动确认在群",
+                  () ->
+                      confirm(
+                          "确认已在官方群？",
+                          get(who, "email") + "\n" + id + "\n此操作会记录在审计日志中。",
+                          () ->
+                              post(
+                                  path + "/approve-group",
+                                  json("confirmUserId", id),
+                                  r -> {
+                                    toast(r.optBoolean("changed") ? "已确认在群" : "该账号已通过验证");
+                                    reload();
+                                  })));
+            }
+          }
+          j.remove("groupApproved");
           details(j);
           entry("游戏关联", path + "/game-links");
           entry("审计日志", A + "audit?userId=" + id);
@@ -476,6 +505,7 @@ abstract class Admin extends Member {
   }
 
   void review(JSONObject item) {
+    if (!allowAdmin()) return;
     page("审核申诉");
     details(item);
     EditText note = multi("审核意见", "");
@@ -490,6 +520,7 @@ abstract class Admin extends Member {
   }
 
   void trial() {
+    if (!allowAdmin()) return;
     page("新建试玩码");
     EditText hours = field("小时数（1 至 168）", "24", false), note = field("备注");
     primary(
@@ -505,6 +536,7 @@ abstract class Admin extends Member {
   }
 
   void issued(String title, String value) {
+    if (!allowAdmin()) return;
     page(title);
     hint("请立即安全保存，离开此页后无法再次查看。");
     copyable(card(), value);
@@ -512,6 +544,7 @@ abstract class Admin extends Member {
   }
 
   void match() {
+    if (!allowAdmin()) return;
     page("官方群核对");
     EditText qq = multi("粘贴 QQ 号，用空格、逗号或换行分隔", "");
     primary(
@@ -529,6 +562,7 @@ abstract class Admin extends Member {
   }
 
   void keys() {
+    if (!allowAdmin()) return;
     page("接口密钥");
     EditText n = field("密钥名称"), days = field("有效天数（选填）");
     String[] scopes = {"mail:send", "mail:read", "code:send"};
@@ -550,6 +584,7 @@ abstract class Admin extends Member {
   }
 
   void clients() {
+    if (!allowAdmin()) return;
     page("接入应用");
     EditText id = field("Client ID"),
         name = field("名称"),
@@ -579,6 +614,7 @@ abstract class Admin extends Member {
   }
 
   void revocable(String path, String key) {
+    if (!allowAdmin()) return;
     fetch(
         path,
         j -> {
@@ -600,6 +636,7 @@ abstract class Admin extends Member {
   }
 
   void bot() {
+    if (!allowAdmin()) return;
     page("朱墨");
     String path = A + "zhumo";
     fetch(

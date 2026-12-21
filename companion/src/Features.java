@@ -35,8 +35,12 @@ final class Features {
     entries.put("入群验证|小狗神秘小屋 群号 官方群", () -> a.go(a::group));
     entries.put("联机指南|游戏帮助", () -> a.go(a::guide));
     entries.put("游戏下载|安卓 Android APK", () -> a.external(Api.HOST + "/downloads/android"));
-    entries.put("开发者中心|接口 文档 API", () -> a.go(a::developer));
+    entries.put("版本更新|自动下载 GitHub APK 升级", () -> a.go(a::updatePage));
+    entries.put("帮助与常见问题|指引 教程", () -> a.go(a::help));
+    if (a.user != null) entries.put("账号检查|安全建议 验证状态", () -> a.go(a::health));
     if (a.admin()) {
+      entries.put("开发者中心|接口 文档 API", () -> a.go(a::developer));
+      entries.put("手动确认在群|入群验证 审核", () -> a.go(() -> a.listing("入群核实", "users", "", 0)));
       entries.put("管理后台|管理员 统计", () -> a.go(a::console));
       entries.put("用户管理|封禁 解封 搜索 账号", () -> a.go(() -> a.listing("用户管理", "users", "", 0)));
       entries.put("在线玩家|房间 在线人数", () -> a.go(() -> a.listing("在线玩家", "game-presence", "", 0)));
