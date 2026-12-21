@@ -87,6 +87,7 @@ abstract class Shell extends Activity {
     v.setPadding(dp(16), dp(11), dp(16), dp(15));
     v.setBackground(shape(PANEL, 20));
     add(body, v, 13);
+    revealCard(v);
     return v;
   }
 
@@ -136,6 +137,7 @@ abstract class Shell extends Activity {
             android.content.res.ColorStateList.valueOf(0x387b69eb),
             shape(color == LILAC ? WHITE : soft, 24),
             null));
+    Motion.press(v);
     v.setOnClickListener(x -> r.run());
     return v;
   }
@@ -172,6 +174,8 @@ abstract class Shell extends Activity {
     row.addView(label(" ›", 24, LILAC, false));
     row.setOnClickListener(v -> r.run());
     add(body, row, 9);
+    Motion.press(row);
+    revealCard(row);
   }
 
   EditText field(String name, String initial, boolean secret) {
@@ -279,12 +283,14 @@ abstract class Shell extends Activity {
 
   void go(Runnable page) {
     if (writing) return;
+    if (!history.isEmpty()) direction = 1;
     history.push(page);
     page.run();
   }
 
   void reset(int i) {
     if (writing) return;
+    direction = Integer.compare(i, tab);
     history.clear();
     tab = i;
     go(() -> root(i));
@@ -298,13 +304,21 @@ abstract class Shell extends Activity {
   public void onBackPressed() {
     if (writing) return;
     if (history.size() > 1) {
+      direction = -1;
       history.pop();
       reload();
     } else if (tab != 0) reset(0);
     else super.onBackPressed();
   }
 
+  private int direction, cards, previousTab = -1;
+
+  private void revealCard(View v) {
+    if (cards < 8) Motion.enter(v, 0, dp(12), 24 * cards++);
+  }
+
   void page(String title) {
+    cards = 0;
     generation++;
     pending = 0;
     busy.setVisibility(View.INVISIBLE);
@@ -381,6 +395,8 @@ abstract class Shell extends Activity {
       stretch(head, titles);
       add(body, head, 0);
     }
+    Motion.enter(body, direction * dp(30), direction == 0 ? dp(12) : 0, 0);
+    direction = 0;
     bar.removeAllViews();
     int[] icons = {R.drawable.home, R.drawable.game, R.drawable.account, R.drawable.menu};
     String[] names = {"首页", "游戏授权", "我的", "更多"};
@@ -396,7 +412,10 @@ abstract class Shell extends Activity {
       if (i == tab) v.setBackground(shape(soft, 19));
       v.setOnClickListener(x -> reset(index));
       stretch(bar, v);
+      Motion.press(v);
+      if (i == tab && previousTab != tab) Motion.select(v, dp(5));
     }
+    previousTab = tab;
   }
 
   @Override

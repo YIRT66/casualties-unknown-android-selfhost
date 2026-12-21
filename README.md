@@ -1,6 +1,6 @@
 # 未知伤亡 Android 自建联机版
 
-[独立账号 App 源码与使用说明](companion/) · [下载 Android 账号 App](https://raw.githubusercontent.com/YIRT66/casualties-unknown-android-selfhost/b979589b06b449e6ea0a2317d1b1ff552e2ef991/CU-Account-2.0.0.apk)
+[独立账号 App 源码与使用说明](companion/) · [下载 Android 账号 App](https://raw.githubusercontent.com/YIRT66/casualties-unknown-android-selfhost/bfc36a0b82bc8b473ef9dc7b5196d411b9cdb36b/CU-Account-2.0.1.apk)
 
 ## 游戏源码
 

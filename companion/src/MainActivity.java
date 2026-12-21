@@ -26,6 +26,7 @@ public final class MainActivity extends Admin {
     image.setImageResource(R.drawable.hero);
     image.setScaleType(ImageView.ScaleType.CENTER_CROP);
     hero.addView(image, FULL, FULL);
+    Motion.zoom(image);
     LinearLayout caption = box(false);
     caption.setBackground(
         new GradientDrawable(
@@ -86,7 +87,7 @@ public final class MainActivity extends Admin {
                     hint("感谢你对未知伤亡的支持。");
                     fetch("/support/wechat.png", j -> picture(get(j, "image"), 280));
                   }));
-    section("未知伤亡账号  ·  2.0.0");
+    section("未知伤亡账号  ·  2.0.1");
     hint("Android 原生客户端");
   }
 
