@@ -46,7 +46,86 @@ abstract class Shell extends Activity {
   int tab, generation, pending;
   boolean writing;
   final Deque<Runnable> history = new ArrayDeque<>();
-  LinearLayout body, bar;
+  LinearLayout body, toolbar, layout;
+  FrameLayout frame;
+  Dock bar;
+
+  abstract void findFeature();
+
+  String lastQuery = "";
+  final Map<String, String> drafts = new HashMap<>();
+  String lastCode = "";
+  long lastCodeAt;
+
+  void clearLocal() {
+    drafts.clear();
+    lastQuery = "";
+    lastCode = "";
+    lastCodeAt = 0;
+  }
+
+  void draft(EditText e, String key) {
+    String original = e.getText().toString();
+    if (drafts.containsKey(key)) e.setText(drafts.get(key));
+    e.addTextChangedListener(
+        new Watch() {
+          void changed(String text) {
+            if (text.equals(original)) drafts.remove(key);
+            else drafts.put(key, text);
+          }
+        });
+  }
+
+  void count(EditText e, int max) {
+    TextView label = label("", 12, MUTED, false);
+    label.setGravity(Gravity.END);
+    Watch counter =
+        new Watch() {
+          void changed(String text) {
+            label.setText(text.length() + " / " + max);
+            label.setTextColor(text.length() > max ? RED : MUTED);
+          }
+        };
+    e.addTextChangedListener(counter);
+    counter.changed(e.getText().toString());
+    add(body, label, 1);
+  }
+
+  final Deque<Integer> scrollTrail = new ArrayDeque<>();
+  private int returnY;
+  private int restoredGeneration = -1;
+
+  private void restorePosition() {
+    if (returnY <= 0 || restoredGeneration != generation) return;
+    int ticket = generation;
+    scroll.post(
+        () -> {
+          if (ticket != generation || returnY <= 0) return;
+          scroll.scrollTo(0, returnY);
+          if (scroll.getScrollY() >= returnY || pending == 0) returnY = 0;
+        });
+  }
+
+  private void paintShell() {
+    bar.setBackground(shape(PANEL, 26));
+    frame.setBackground(
+        new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] {light ? 0xffe9e5ff : 0xff252038, BG, BG, BG}));
+  }
+
+  void switchPalette() {
+    if (writing) return;
+    int y = scroll.getScrollY();
+    getPreferences(0).edit().putBoolean("light", !light).apply();
+    palette();
+    paintShell();
+    reload();
+    returnY = y;
+    restoredGeneration = generation;
+    restorePosition();
+  }
+
   ScrollView scroll;
   ProgressBar busy;
 
@@ -382,12 +461,41 @@ abstract class Shell extends Activity {
   }
 
   void confirm(String title, String msg, Runnable yes) {
-    new AlertDialog.Builder(this)
-        .setTitle(title)
-        .setMessage(msg)
-        .setNegativeButton("取消", null)
-        .setPositiveButton("确认", (d, i) -> yes.run())
-        .show();
+    Dialog d = new Dialog(this);
+    d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+    LinearLayout panel = box(false);
+    panel.setBackground(shape(PANEL, 26));
+    panel.setPadding(dp(22), dp(12), dp(22), dp(18));
+    View handle = new View(this);
+    handle.setBackground(shape(edge, 4));
+    LinearLayout.LayoutParams grip = new LinearLayout.LayoutParams(dp(38), dp(4));
+    grip.gravity = Gravity.CENTER;
+    panel.addView(handle, grip);
+    add(panel, label(title, 21, WHITE, true), 15);
+    TextView message = line(panel, msg, 15, MUTED);
+    message.setMaxLines(6);
+    message.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    LinearLayout actions = box(true);
+    stretch(actions, button("取消", WHITE, d::dismiss));
+    actions.addView(new View(this), dp(10), 1);
+    stretch(
+        actions,
+        button(
+            "确认",
+            LILAC,
+            () -> {
+              d.dismiss();
+              yes.run();
+            }));
+    add(panel, actions, 19);
+    d.setContentView(panel);
+    Window window = d.getWindow();
+    window.setGravity(Gravity.BOTTOM);
+    window.setBackgroundDrawable(
+        new android.graphics.drawable.InsetDrawable(new ColorDrawable(0), dp(12)));
+    d.show();
+    window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels, dp(510)), FIT);
+    Motion.enter(panel, 0, dp(38), 0);
   }
 
   void show(String title, String msg) {
@@ -409,7 +517,10 @@ abstract class Shell extends Activity {
 
   void go(Runnable page) {
     if (writing) return;
-    if (!history.isEmpty()) direction = 1;
+    if (!history.isEmpty()) {
+      direction = 1;
+      scrollTrail.push(scroll.getScrollY());
+    }
     history.push(page);
     page.run();
   }
@@ -418,8 +529,68 @@ abstract class Shell extends Activity {
     if (writing) return;
     direction = Integer.compare(i, tab);
     history.clear();
+    scrollTrail.clear();
     tab = i;
     go(() -> root(i));
+  }
+
+  void replacePage(Runnable next) {
+    if (writing || history.isEmpty()) return;
+    history.pop();
+    history.push(next);
+    next.run();
+  }
+
+  LinearLayout skeleton;
+
+  void placeholder() {
+    skeleton = box(false);
+    skeleton.setBackground(shape(PANEL, 20));
+    skeleton.setPadding(dp(15), dp(8), dp(15), dp(8));
+    for (int i = 0; i < 4; i++) {
+      LinearLayout item = box(true);
+      View circle = new View(this);
+      circle.setBackground(shape(soft, 20));
+      item.addView(circle, dp(38), dp(38));
+      LinearLayout text = box(false);
+      text.setPadding(dp(12), dp(8), 0, dp(8));
+      stretch(item, text);
+      View top = new View(this);
+      top.setBackground(shape(soft, 6));
+      text.addView(top, dp(78 + i % 2 * 30), dp(12));
+      View bottom = new View(this);
+      bottom.setBackground(shape(soft, 5));
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(FULL, dp(9));
+      lp.setMargins(0, dp(8), dp(12 + i * 12), 0);
+      text.addView(bottom, lp);
+      skeleton.addView(item, FULL, dp(60));
+    }
+    LinearLayout target = skeleton;
+    target.setVisibility(View.GONE);
+    add(body, target, 12);
+    int ticket = generation;
+    target.postDelayed(
+        () -> {
+          if (generation != ticket || target != skeleton) return;
+          target.setVisibility(View.VISIBLE);
+          if (Motion.enabled()) {
+            android.animation.ObjectAnimator pulse =
+                android.animation.ObjectAnimator.ofFloat(target, View.ALPHA, .48f, 1f);
+            pulse.setDuration(660);
+            pulse.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+            pulse.setRepeatCount(12);
+            target.addOnAttachStateChangeListener(
+                new View.OnAttachStateChangeListener() {
+                  public void onViewAttachedToWindow(View v) {}
+
+                  public void onViewDetachedFromWindow(View v) {
+                    pulse.cancel();
+                  }
+                });
+            pulse.start();
+          }
+        },
+        180);
   }
 
   void reload() {
@@ -432,7 +603,11 @@ abstract class Shell extends Activity {
     if (history.size() > 1) {
       direction = -1;
       history.pop();
+      int y = scrollTrail.isEmpty() ? 0 : scrollTrail.pop();
       reload();
+      returnY = y;
+      restoredGeneration = generation;
+      restorePosition();
     } else if (tab != 0) reset(0);
     else super.onBackPressed();
   }
@@ -444,12 +619,16 @@ abstract class Shell extends Activity {
   }
 
   void page(String title) {
+    skeleton = null;
     cards = 0;
     generation++;
     pending = 0;
     busy.setVisibility(View.INVISIBLE);
     content.removeAllViews();
+    toolbar.removeAllViews();
+    returnY = 0;
     scroll.scrollTo(0, 0);
+    toolbar.setBackgroundColor(0);
     groupBox = null;
     challenge = null;
     boolean auth = title.equals("登录账号") || title.equals("注册账号") || title.equals("重置密码");
@@ -480,12 +659,20 @@ abstract class Shell extends Activity {
       t.setMinHeight(dp(46));
       stretch(brand, t);
     }
-    if (home && admin()) {
+    if (home && admin() && getResources().getConfiguration().screenWidthDp >= 380) {
       TextView adminLink = textAction("管理后台", () -> go(this::console));
       adminLink.setPadding(0, 0, dp(14), 0);
       brand.addView(adminLink);
     }
     if (history.size() == 1 && !auth) {
+      ImageView search = new ImageView(this);
+      search.setImageResource(R.drawable.search);
+      search.setColorFilter(WHITE);
+      search.setContentDescription("搜索功能");
+      search.setPadding(dp(11), dp(11), dp(11), dp(11));
+      search.setOnClickListener(v -> findFeature());
+      Motion.press(search);
+      brand.addView(search, dp(46), dp(46));
       TextView theme = label(light ? "☾" : "☀", 21, LILAC, false);
       theme.setGravity(Gravity.CENTER);
       theme.setContentDescription("切换明暗主题");
@@ -493,13 +680,12 @@ abstract class Shell extends Activity {
       theme.setOnClickListener(
           v -> {
             if (!writing) {
-              getPreferences(0).edit().putBoolean("light", !light).apply();
-              recreate();
+              switchPalette();
             }
           });
       brand.addView(theme, dp(42), dp(42));
     }
-    add(content, brand, 0);
+    add(toolbar, brand, 0);
     body = box(false);
     add(content, body, auth ? 34 : 4);
     if (auth) {
@@ -524,7 +710,7 @@ abstract class Shell extends Activity {
       v.setCompoundDrawablePadding(dp(4));
       v.setGravity(Gravity.CENTER);
       v.setMinHeight(dp(58));
-      if (i == tab) v.setBackground(shape(soft, 19));
+      v.setSelected(i == tab);
       v.setOnClickListener(
           x -> {
             if (index == tab && history.size() == 1) scroll.smoothScrollTo(0, 0);
@@ -534,6 +720,7 @@ abstract class Shell extends Activity {
       Motion.press(v);
       if (i == tab && previousTab != tab) Motion.select(v, dp(5));
     }
+    bar.moveTo(tab);
     previousTab = tab;
   }
 
@@ -543,7 +730,7 @@ abstract class Shell extends Activity {
     palette();
     if (api == null) api = new Api(getApplicationContext());
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-    LinearLayout layout = box(false);
+    layout = box(false);
     layout.setBackgroundColor(BG);
     if (Build.VERSION.SDK_INT >= 30) {
       getWindow().setDecorFitsSystemWindows(false);
@@ -555,29 +742,40 @@ abstract class Shell extends Activity {
                         | WindowInsets.Type.displayCutout()
                         | WindowInsets.Type.ime());
             v.setPadding(s.left, s.top, s.right, s.bottom);
+            if (bar != null)
+              bar.setVisibility(w.isVisible(WindowInsets.Type.ime()) ? View.GONE : View.VISIBLE);
             return WindowInsets.CONSUMED;
           });
     }
     busy = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
     busy.setIndeterminate(true);
     layout.addView(busy, FULL, dp(4));
+    toolbar = box(false);
+    toolbar.setPadding(dp(16), dp(4), dp(16), dp(4));
+    layout.addView(toolbar, FULL, FIT);
     scroll = new ScrollView(this);
+    scroll.setOnScrollChangeListener(
+        (v, x, y, oldX, oldY) -> {
+          if (y > 0 && oldY == 0 || y == 0 && oldY > 0) {
+            toolbar.setBackgroundColor(
+                y == 0 || backdrop.getVisibility() == View.VISIBLE ? 0 : PANEL);
+            toolbar.animate().translationZ(y > 0 ? dp(3) : 0).setDuration(140).start();
+          }
+        });
     content = box(false);
     content.setPadding(dp(16), dp(8), dp(16), dp(24));
     scroll.addView(content, FULL, FIT);
     layout.addView(scroll, new LinearLayout.LayoutParams(FULL, 0, 1));
-    bar = box(true);
+    bar = new Dock(this);
     bar.setPadding(dp(6), dp(5), dp(6), dp(5));
     bar.setBackground(shape(PANEL, 26));
     bar.setElevation(dp(7));
     LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(FULL, FIT);
     bp.setMargins(dp(12), dp(5), dp(12), dp(10));
     layout.addView(bar, bp);
-    FrameLayout frame = new FrameLayout(this);
-    frame.setBackground(
-        new GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[] {light ? 0xffe9e5ff : 0xff252038, BG, BG, BG}));
+
+    frame = new FrameLayout(this);
+    paintShell();
     layout.setBackgroundColor(0);
     backdrop = new ImageView(this);
     backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -589,11 +787,27 @@ abstract class Shell extends Activity {
     reset(0);
     worker.execute(
         () -> {
-          if (api.ready())
+          try {
+            if (!api.ready()) return;
+            JSONObject me = api.call("/auth/me", "GET", null).optJSONObject("user");
             runOnUiThread(
                 () -> {
-                  if (!isDestroyed() && !writing && user == null) getMe(tab);
+                  if (me != null
+                      && !isDestroyed()
+                      && !writing
+                      && user == null
+                      && history.size() == 1) {
+                    user = me;
+                    clearLocal();
+                    reset(tab);
+                  }
                 });
+          } catch (Exception ignored) {
+            runOnUiThread(
+                () -> {
+                  if (!isDestroyed() && user == null) toast("暂时无法恢复登录，请检查网络");
+                });
+          }
         });
   }
 
@@ -625,7 +839,14 @@ abstract class Shell extends Activity {
     int ticket = generation;
     writing = write;
     pending++;
-    busy.setVisibility(View.VISIBLE);
+    busy.postDelayed(
+        () -> {
+          if (generation == ticket && pending > 0 && busy.getVisibility() != View.VISIBLE) {
+            busy.setVisibility(View.VISIBLE);
+            Motion.enter(busy, 0, 0, 0);
+          }
+        },
+        150);
     worker.execute(
         () -> {
           JSONObject result;
@@ -646,9 +867,14 @@ abstract class Shell extends Activity {
           runOnUiThread(
               () -> {
                 if (isDestroyed() || ticket != generation) return;
+                if (skeleton != null) {
+                  body.removeView(skeleton);
+                  skeleton = null;
+                }
                 if (write) writing = false;
                 if (--pending == 0) busy.setVisibility(View.INVISIBLE);
                 if (path.equals("/auth/logout")) {
+                  clearLocal();
                   user = null;
                   reset(0);
                   return;
@@ -663,6 +889,7 @@ abstract class Shell extends Activity {
                     return;
                   }
                   if (code.equals("session_expired")) {
+                    clearLocal();
                     user = null;
                     reset(2);
                   }
@@ -675,7 +902,10 @@ abstract class Shell extends Activity {
                       "操作未完成",
                       response.optString("message", "服务暂时不可用") + "\n" + get(response, "fields"));
                   if (!write) link("重新加载", this::reload);
-                } else done.accept(response);
+                } else {
+                  done.accept(response);
+                  restorePosition();
+                }
               });
         });
   }

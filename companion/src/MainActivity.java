@@ -17,6 +17,12 @@ public final class MainActivity extends Admin {
     else account();
   }
 
+  @Override
+  void findFeature() {
+    lastQuery = "";
+    go(() -> new Features(this));
+  }
+
   void home() {
     page("未知伤亡");
     FrameLayout hero = new FrameLayout(this);
@@ -126,7 +132,7 @@ public final class MainActivity extends Admin {
                     hint("感谢你对未知伤亡的支持。");
                     fetch("/support/wechat.png", j -> picture(get(j, "image"), 280));
                   }));
-    section("未知伤亡账号  ·  2.1.0");
+    section("未知伤亡账号  ·  2.2.0");
     hint("Android 原生客户端");
   }
 
@@ -157,7 +163,7 @@ public final class MainActivity extends Admin {
   void authorize() {
     page("游戏授权");
     identity(false);
-    section("输入游戏里的 12 位授权码");
+    section("输入游戏里的授权码");
     EditText code = new EditText(this);
     code.setHint("ABCD-EF01-2345");
     code.setTextSize(21);
@@ -168,7 +174,66 @@ public final class MainActivity extends Admin {
     code.setSingleLine(true);
     code.setBackground(shape(PANEL, 18));
     code.setMinHeight(dp(72));
+    code.setInputType(
+        android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+    code.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+    code.setContentDescription("12 位游戏授权码");
+    code.setSaveEnabled(false);
     add(body, code, 12);
+    LinearLayout progress = box(true);
+    View[] segments = new View[12];
+    for (int i = 0; i < 12; i++) {
+      View piece = new View(this);
+      segments[i] = piece;
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(5), 1);
+      lp.setMargins(dp(i == 4 || i == 8 ? 6 : 2), 0, dp(2), 0);
+      progress.addView(piece, lp);
+    }
+    add(body, progress, 12);
+    TextView status = line(body, "", 13, MUTED);
+    status.setGravity(Gravity.CENTER);
+    TextView approve = button("核对并授权", LILAC, () -> {});
+    Watch watcher =
+        new Watch() {
+          boolean updating;
+          int filled;
+
+          void changed(String text) {
+            if (updating) return;
+            String raw = text.replaceAll("[-\\s]", "").toUpperCase(java.util.Locale.ROOT);
+            boolean good = raw.matches("[A-F0-9]{0,12}");
+            int n = good ? raw.length() : 0;
+            if (good) {
+              int cursor = Math.max(0, Math.min(text.length(), code.getSelectionStart()));
+              int offset = text.substring(0, cursor).replaceAll("[-\\s]", "").length();
+              String formatted = raw.replaceAll("(.{4})(?=.)", "$1-");
+              if (!formatted.equals(text)) {
+                updating = true;
+                code.setText(formatted);
+                code.setSelection(
+                    Math.min(formatted.length(), offset + Math.max(0, offset - 1) / 4));
+                updating = false;
+              }
+              lastCode = formatted;
+              lastCodeAt = android.os.SystemClock.elapsedRealtime();
+            } else lastCode = "";
+            for (int i = 0; i < segments.length; i++) {
+              segments[i].setBackground(shape(i < n ? LILAC : edge, 3));
+              if (i >= filled && i < n) Motion.enter(segments[i], 0, dp(2), i * 9);
+            }
+            filled = n;
+            status.setText(
+                !good ? "仅支持 12 位数字和字母 A–F" : n == 12 ? "已填满 12 位，请核对账号" : "已输入 " + n + " / 12 位");
+            status.setTextColor(!good ? RED : n == 12 ? LILAC : MUTED);
+            approve.setEnabled(n == 12);
+            approve.setAlpha(n == 12 ? 1f : .45f);
+          }
+        };
+    code.addTextChangedListener(watcher);
+    code.setText(android.os.SystemClock.elapsedRealtime() - lastCodeAt < 180000 ? lastCode : "");
+    code.setSelection(code.length());
     TextView paste =
         textAction(
             "粘贴授权码",
@@ -188,11 +253,21 @@ public final class MainActivity extends Admin {
                   value.substring(0, 4) + "-" + value.substring(4, 8) + "-" + value.substring(8));
               code.setSelection(code.length());
             });
-    add(body, paste, 1);
+    LinearLayout tools = box(true);
+    stretch(tools, paste);
+    stretch(
+        tools,
+        textAction(
+            "清空",
+            () -> {
+              code.setText("");
+              code.requestFocus();
+            }));
+    add(body, tools, 1);
     hint("仅授权自己的游戏。请保持网络不变，3 分钟内完成。");
-    primary(
-        "核对并授权",
-        () -> {
+    add(body, approve, 14);
+    approve.setOnClickListener(
+        clicked -> {
           String value = pairCode(val(code));
           if (value == null) {
             toast("请输入 12 位游戏授权码");
@@ -206,7 +281,14 @@ public final class MainActivity extends Admin {
                       "/auth/game/pair-approve",
                       json("code", value),
                       j -> {
+                        lastCode = "";
                         page("授权成功");
+                        ImageView tick = Design.icon(this, "验证", light ? 0xff007966 : 0xff67ddc5);
+                        LinearLayout.LayoutParams badge =
+                            new LinearLayout.LayoutParams(dp(64), dp(64));
+                        badge.topMargin = dp(28);
+                        body.addView(tick, badge);
+                        Motion.select(tick, dp(9));
                         section("现在可以返回游戏了");
                         hint("请在 2 分钟内切回游戏，若未自动登录，请点「我已授权」。");
                         primary("完成", () -> reset(0));

@@ -26,7 +26,9 @@ abstract class Member extends Shell {
     page(register ? "注册账号" : "登录账号");
     hint(register ? "使用邮箱创建联机账号" : "登录后即可授权游戏、修改昵称。");
     EditText email = field(register ? "邮箱" : "邮箱或用户名"), password = secret("密码");
+    draft(email, register ? "registerEmail" : "loginId");
     EditText username = register ? field("用户名（可选）") : null;
+    if (register) draft(username, "registrationName");
     LinearLayout form = body;
     LinearLayout mailBox = box(false), factorBox = box(false);
     body = mailBox;
@@ -138,6 +140,7 @@ abstract class Member extends Shell {
               register ? "/auth/register" : "/auth/login",
               body,
               j -> {
+                clearLocal();
                 user = j.optJSONObject("user");
                 reset(tab == 1 ? 1 : 2);
                 if (user != null && user.optBoolean("qqBindingRequired")) go(this::qq);
@@ -212,6 +215,8 @@ abstract class Member extends Shell {
   void rename() {
     page("修改游戏昵称");
     EditText n = field("游戏昵称", get(user, "displayName"), false);
+    draft(n, "nickname");
+    count(n, 64);
     n.setHint(get(user, "gameName"));
     n.setSelection(n.length());
     hint("新昵称会同步到游戏和个人资料。");
@@ -346,9 +351,15 @@ abstract class Member extends Shell {
     hint("修改显示名称会同步更新游戏昵称。");
     EditText n = field("显示名称", get(user, "displayName"), false),
         u = field("用户名", get(user, "username"), false);
-    EditText bio = multi("个人简介", get(user, "bio")),
-        web = field("个人网站", get(user, "website"), false),
+    draft(n, "nickname");
+    draft(u, "username");
+    EditText bio = multi("个人简介", get(user, "bio"));
+    draft(bio, "bio");
+    count(bio, 280);
+    EditText web = field("个人网站", get(user, "website"), false),
         phone = field("电话", get(user, "phone"), false);
+    draft(web, "website");
+    draft(phone, "phone");
     primary(
         "保存资料",
         () ->
@@ -416,7 +427,16 @@ abstract class Member extends Shell {
   }
 
   void patch(JSONObject j) {
-    request("/auth/me", "PATCH", j, this::updated);
+    request(
+        "/auth/me",
+        "PATCH",
+        j,
+        result -> {
+          if (j.has("displayName")) drafts.remove("nickname");
+          for (String key : new String[] {"username", "bio", "website", "phone"})
+            if (j.has(key)) drafts.remove(key);
+          updated(result);
+        });
   }
 
   void settings() {

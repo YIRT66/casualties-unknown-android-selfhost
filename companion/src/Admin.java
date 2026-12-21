@@ -3,6 +3,7 @@ package com.yirt66.cu.account;
 import static com.yirt66.cu.account.Api.json;
 
 import android.net.Uri;
+import android.view.*;
 import android.widget.*;
 import java.util.*;
 import org.json.*;
@@ -239,6 +240,10 @@ abstract class Admin extends Member {
   }
 
   void listing(String title, String kind, String filter, int offset) {
+    listing(title, kind, filter, offset, "");
+  }
+
+  private void listing(String title, String kind, String filter, int offset, String scope) {
     page(title);
     boolean appeals = kind.equals("ban-appeals"),
         trials = kind.equals("game-trials"),
@@ -258,7 +263,7 @@ abstract class Admin extends Member {
       Runnable search =
           () -> {
             String term = val(q);
-            go(() -> listing(title, kind, term, 0));
+            replacePage(() -> listing(title, kind, term, 0, scope));
           };
       q.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
       q.setOnEditorActionListener(
@@ -273,7 +278,42 @@ abstract class Admin extends Member {
       searchBox.addView(textAction("搜索", search), dp(64), dp(50));
       add(body, searchBox, 3);
     }
+    boolean players = kind.equals("game-presence");
+    boolean members = kind.equals("users");
+    if (players || members || trials) {
+      String[] ids =
+          players
+              ? new String[] {"", "online", "playing", "offline"}
+              : members
+                  ? new String[] {"", "active", "disabled"}
+                  : new String[] {"", "active", "history"};
+      String[] titles =
+          players
+              ? new String[] {"全部", "在线", "游戏中", "离线"}
+              : members ? new String[] {"全部", "正常", "已封禁"} : new String[] {"全部", "有效", "历史"};
+      LinearLayout chips = box(true);
+      chips.setBackground(shape(soft, 16));
+      chips.setPadding(dp(4), dp(4), dp(4), dp(4));
+      for (int i = 0; i < ids.length; i++) {
+        String next = ids[i];
+        TextView chip =
+            textAction(
+                titles[i],
+                () -> {
+                  if (!next.equals(scope)) replacePage(() -> listing(title, kind, filter, 0, next));
+                });
+        chip.setSelected(scope.equals(next));
+        if (chip.isSelected()) {
+          chip.setBackground(shape(PANEL, 13));
+          chip.setElevation(dp(1));
+        } else chip.setTextColor(MUTED);
+        stretch(chips, chip);
+      }
+      add(body, chips, 10);
+    }
     String path = (guard ? "/guard/bans" : A + kind) + "?offset=" + offset;
+    if (!scope.isEmpty())
+      path += "&" + (players ? "state" : members ? "status" : "scope") + "=" + scope;
     if (!appeals && !trials) path += "&limit=20";
     if (!filter.isEmpty())
       path +=
@@ -282,10 +322,23 @@ abstract class Admin extends Member {
               : kind.equals("users") && filter.startsWith("qq:")
                   ? "&qq=" + Uri.encode(filter.substring(3))
                   : "&" + (audit ? "event" : "search") + "=" + Uri.encode(filter);
+    placeholder();
     fetch(
         path,
         j -> {
-          if (j.optJSONObject("stats") != null) details(j.optJSONObject("stats"));
+          if (players && j.optJSONObject("stats") != null) {
+            JSONObject totals = j.optJSONObject("stats");
+            LinearLayout info = box(true);
+            stretch(
+                info,
+                label(
+                    "在线 " + get(totals, "online") + "   ·   游戏中 " + get(totals, "playing"),
+                    14,
+                    MUTED,
+                    true));
+            info.addView(textAction("刷新", this::reload), dp(55), dp(46));
+            add(body, info, 4);
+          }
           JSONArray arr = j.optJSONArray(kind.equals("game-presence") ? "players" : "items");
           if (arr == null || arr.length() == 0) {
             hint("暂无记录");
@@ -296,10 +349,34 @@ abstract class Admin extends Member {
             JSONObject item = arr.optJSONObject(i);
             if (item == null) continue;
             String id = Uri.encode(get(item, "id"));
+            if (players) {
+              String state = get(item, "state");
+              String status =
+                  state.equals("playing") ? "游戏中" : state.equals("offline") ? "离线" : "在线";
+              String room = get(item, "roomCode");
+              row(
+                  first(item, "name", "id"),
+                  status
+                      + "  ·  "
+                      + get(item, "version")
+                      + (room.isEmpty() ? "" : "  ·  房间 " + room),
+                  () ->
+                      go(
+                          () -> {
+                            page("玩家信息");
+                            details(item);
+                            primary("管理玩家", () -> go(() -> person(id)));
+                          }));
+              continue;
+            }
             if (kind.equals("users")) {
               row(
                   first(item, "displayName", "username", "gameName", "email", "id"),
-                  get(item, "email") + "  ·  " + get(item, "status"),
+                  get(item, "email")
+                      + "  ·  "
+                      + ("disabled".equals(get(item, "status"))
+                          ? "已封禁"
+                          : "active".equals(get(item, "status")) ? "正常" : "待删除"),
                   () -> go(() -> person(id)));
               continue;
             }
@@ -323,11 +400,9 @@ abstract class Admin extends Member {
                           "解除封禁？",
                           get(item, "reason"),
                           () -> post("/guard/ban/" + id + "/revoke", json(), this::saved)));
-            if (kind.equals("game-presence") && item.has("id"))
-              action(c, "管理玩家", () -> go(() -> person(Uri.encode(get(item, "id")))));
           }
           if (j.optInt("total") > offset + arr.length() || j.optInt("nextOffset") > offset)
-            link("下一页", () -> go(() -> listing(title, kind, filter, offset + arr.length())));
+            link("下一页", () -> go(() -> listing(title, kind, filter, offset + arr.length(), scope)));
         });
   }
 
