@@ -89,7 +89,7 @@ abstract class Member extends Shell {
             panel.post(
                 () -> {
                   (factor ? mfa : code).requestFocus();
-                  scroll.smoothScrollTo(0, form.getTop());
+                  panel.requestRectangleOnScreen(new Rect(0, 0, panel.getWidth(), panel.getHeight()));
                 });
           };
     }

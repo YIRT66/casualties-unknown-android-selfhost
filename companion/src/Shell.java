@@ -723,8 +723,8 @@ abstract class Shell extends Activity {
       ImageView word = new ImageView(this);
       word.setImageResource(R.drawable.wordmark);
       word.setPadding(dp(8), 0, 0, 0);
+      // A plain weighted View with WRAP_CONTENT height can consume the entire viewport.
       brand.addView(word, dp(118), dp(44));
-      stretch(brand, new View(this));
     } else {
       TextView t = single(home ? "  未知伤亡" : title, home ? 19 : 23, WHITE, true);
       t.setGravity(Gravity.CENTER_VERTICAL);
@@ -768,7 +768,13 @@ abstract class Shell extends Activity {
     }
     getSystemService(android.view.inputmethod.InputMethodManager.class)
         .hideSoftInputFromWindow(scroll.getWindowToken(), 0);
-    Motion.enter(body, direction * dp(30), direction == 0 ? dp(12) : 0, 0);
+    if (auth) {
+      // Keep the form visible even if the first animation frame is skipped.
+      if (Motion.enabled()) {
+        body.setTranslationY(dp(10));
+        body.animate().translationY(0f).setDuration(200).start();
+      }
+    } else Motion.enter(body, direction * dp(30), direction == 0 ? dp(12) : 0, 0);
     direction = 0;
     bar.removeAllViews();
     int[] icons = {
@@ -804,7 +810,6 @@ abstract class Shell extends Activity {
     super.onCreate(b);
     palette();
     if (api == null) api = new Api(getApplicationContext());
-    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     layout = box(false);
     layout.setBackgroundColor(BG);
     if (Build.VERSION.SDK_INT >= 30) {
