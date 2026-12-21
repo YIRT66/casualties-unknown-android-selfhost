@@ -1,0 +1,9 @@
+{
+  "package": "com.yirt66.cu.account",
+  "version": "2.4.1",
+  "code": 8,
+  "commit": "6bbeb48753b627909c4998957a0540f5a963c352",
+  "sha256": "e9e4aacdc6eb2437baff2a5ef68220519b29acb82836091c5065e9e47999f110",
+  "size": 997083,
+  "notes": "修复登录、注册及重置密码页只显示背景的问题，改善二次验证区域滚动，允许截屏及录屏。"
+}
