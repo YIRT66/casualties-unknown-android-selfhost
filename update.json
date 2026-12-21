@@ -1,0 +1,9 @@
+{
+  "package": "com.yirt66.cu.account",
+  "version": "2.4.0",
+  "code": 7,
+  "commit": "61da6d9194d5947ca1c56e6b00597f381612398d",
+  "sha256": "03c5623de8e91c3d5ce0edc201e5b08cd4a15df56a088bbbdde62feb46b407fd",
+  "size": 997083,
+  "notes": "新增朱墨私聊、游戏图鉴、指令查询和主服配置入口。本版起发现新版后需更新才能继续。"
+}
