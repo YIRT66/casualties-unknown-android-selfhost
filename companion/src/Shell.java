@@ -1,0 +1,534 @@
+package com.yirt66.cu.account;
+
+import static com.yirt66.cu.account.Api.json;
+
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.net.Uri;
+import android.os.*;
+import android.text.InputType;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.Consumer;
+import org.json.*;
+
+abstract class Shell extends Activity {
+  abstract boolean admin();
+  int BG, PANEL, LILAC, WHITE, MUTED, MINT, RED, edge, soft;
+  boolean light;
+  ImageView backdrop;
+  LinearLayout content;
+
+  void palette() {
+    light = getPreferences(0).getBoolean("light", false);
+    BG = light ? 0xfff6f5f7 : 0xff101016;
+    WHITE = light ? 0xff1b1921 : 0xfff7f6fa;
+    PANEL = light ? 0xfaffffff : 0xf01b1a21;
+    MUTED = light ? 0xff686373 : 0xffb1acbf;
+    LILAC = light ? 0xff6741ac : 0xffc9b6ff;
+    MINT = light ? 0xff6741ac : 0xffdac9ff;
+    RED = light ? 0xffad2945 : 0xffffa9af;
+    edge = light ? 0x20271f3f : 0x22ffffff;
+    soft = light ? 0xffefedf6 : 0xff2b2836;
+  }
+
+  static final int FULL = -1, FIT = -2;
+  static final ExecutorService worker = Executors.newSingleThreadExecutor();
+  static Api api;
+  JSONObject user;
+  int tab, generation, pending;
+  boolean writing;
+  final Deque<Runnable> history = new ArrayDeque<>();
+  LinearLayout body, bar;
+  ScrollView scroll;
+  ProgressBar busy;
+
+  abstract void root(int i);
+
+  abstract void group();
+
+  abstract void appeal();
+
+  int dp(int n) {
+    return Math.round(n * getResources().getDisplayMetrics().density);
+  }
+
+  LinearLayout box(boolean horizontal) {
+    LinearLayout v = new LinearLayout(this);
+    v.setOrientation(horizontal ? 0 : 1);
+    if (horizontal) v.setGravity(Gravity.CENTER_VERTICAL);
+    return v;
+  }
+
+  GradientDrawable shape(int color, int radius) {
+    GradientDrawable g = new GradientDrawable();
+    g.setColor(color);
+    g.setCornerRadius(dp(radius));
+    if (color == PANEL || color == soft) g.setStroke(dp(1), edge);
+    return g;
+  }
+
+  void add(ViewGroup parent, View child, int margin) {
+    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(FULL, FIT);
+    params.topMargin = dp(margin);
+    parent.addView(child, params);
+  }
+
+  void stretch(LinearLayout parent, View v) {
+    parent.addView(v, new LinearLayout.LayoutParams(0, FIT, 1));
+  }
+
+  LinearLayout card() {
+    LinearLayout v = box(false);
+    v.setPadding(dp(16), dp(11), dp(16), dp(15));
+    v.setBackground(shape(PANEL, 20));
+    add(body, v, 13);
+    return v;
+  }
+
+  TextView label(String text, int size, int color, boolean bold) {
+    TextView v = new TextView(this);
+    v.setText(text);
+    v.setTextColor(color);
+    v.setTextSize(size);
+    if (bold) v.setTypeface(Typeface.DEFAULT_BOLD);
+    v.setLineSpacing(0, 1.10f);
+    v.setPadding(0, dp(3), 0, dp(3));
+    return v;
+  }
+
+  TextView line(ViewGroup p, String s, int size, int color) {
+    TextView t = label(s, size, color, size >= 17);
+    add(p, t, 3);
+    return t;
+  }
+
+  void hint(String s) {
+    line(body, s, 14, MUTED);
+  }
+
+  void section(String s) {
+    add(body, label(s, 17, WHITE, true), 20);
+  }
+
+  void copyable(ViewGroup p, String s) {
+    TextView t = line(p, s, 16, MINT);
+    t.setTextIsSelectable(true);
+    action(
+        p,
+        "复制",
+        () -> {
+          getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("CU", s));
+          toast("已复制");
+        });
+  }
+
+  TextView button(String s, int color, Runnable r) {
+    TextView v = label(s, 15, color == LILAC ? BG : color, true);
+    v.setGravity(Gravity.CENTER);
+    v.setMinHeight(dp(49));
+    v.setBackground(
+        new RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x387b69eb),
+            shape(color == LILAC ? WHITE : soft, 24),
+            null));
+    v.setOnClickListener(x -> r.run());
+    return v;
+  }
+
+  void primary(String s, Runnable r) {
+    add(body, button(s, LILAC, r), 15);
+  }
+
+  void action(ViewGroup p, String s, Runnable r) {
+    add(p, button(s, WHITE, r), 9);
+  }
+
+  void link(String s, Runnable r) {
+    action(body, s, r);
+  }
+
+  void danger(String s, Runnable r) {
+    add(body, button(s, RED, () -> confirm(s, "操作可能影响账号访问。确认继续？", r)), 10);
+  }
+
+  void row(String title, String detail, Runnable r) {
+    LinearLayout row = box(true);
+    row.setBackground(
+        new RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x336a68ff), shape(PANEL, 16), null));
+    row.setPadding(dp(16), dp(10), dp(16), dp(10));
+    ImageView ic = Design.icon(this, title, LILAC);
+    row.addView(ic, dp(40), dp(40));
+    LinearLayout col = box(false);
+    col.setPadding(dp(13), 0, dp(5), 0);
+    stretch(row, col);
+    col.addView(label(title, 16, WHITE, true));
+    if (!detail.isEmpty()) col.addView(label(detail, 13, MUTED, false));
+    row.addView(label(" ›", 24, LILAC, false));
+    row.setOnClickListener(v -> r.run());
+    add(body, row, 9);
+  }
+
+  EditText field(String name, String initial, boolean secret) {
+    add(body, label(name, 13, MUTED, false), 13);
+    EditText e = new EditText(this);
+    e.setTextColor(WHITE);
+    e.setTextSize(16);
+    e.setSingleLine(true);
+    e.setInputType(
+        InputType.TYPE_CLASS_TEXT
+            | (secret
+                ? InputType.TYPE_TEXT_VARIATION_PASSWORD
+                : InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
+    e.setText(initial);
+    e.setContentDescription(name);
+    e.setHintTextColor(MUTED);
+    GradientDrawable input = shape(light ? 0xdfffffff : 0xff27252e, 12);
+    input.setStroke(dp(1), light ? 0x33271f3f : 0x3bffffff);
+    e.setBackground(input);
+    e.setOnFocusChangeListener(
+        (v, focus) -> input.setStroke(dp(focus ? 2 : 1), focus ? LILAC : edge));
+    e.setPadding(dp(14), dp(12), dp(14), dp(12));
+    e.setMinHeight(dp(50));
+    add(body, e, 4);
+    return e;
+  }
+
+  EditText field(String name) {
+    return field(name, "", false);
+  }
+
+  EditText multi(String name, String value) {
+    EditText e = field(name, value, false);
+    e.setSingleLine(false);
+    e.setMinLines(3);
+    e.setMaxLines(9);
+    e.setGravity(Gravity.TOP);
+    return e;
+  }
+
+  EditText secret(String name) {
+    return field(name, "", true);
+  }
+
+  CheckBox check(String name, boolean on) {
+    CheckBox v = new CheckBox(this);
+    v.setText(name);
+    v.setTextColor(WHITE);
+    v.setButtonTintList(android.content.res.ColorStateList.valueOf(LILAC));
+    v.setChecked(on);
+    add(body, v, 6);
+    return v;
+  }
+
+  String val(EditText e) {
+    return e.getText().toString().trim();
+  }
+
+  String pass(EditText e) {
+    return e.getText().toString();
+  }
+
+  String optional(EditText e) {
+    return val(e).isEmpty() ? null : val(e);
+  }
+
+  String get(JSONObject j, String k) {
+    return j == null || j.isNull(k) ? "" : j.optString(k);
+  }
+
+  String first(JSONObject j, String... keys) {
+    for (String k : keys) if (!get(j, k).isEmpty()) return get(j, k);
+    return "";
+  }
+
+  void toast(String text) {
+    Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+  }
+
+  void confirm(String title, String msg, Runnable yes) {
+    new AlertDialog.Builder(this)
+        .setTitle(title)
+        .setMessage(msg)
+        .setNegativeButton("取消", null)
+        .setPositiveButton("确认", (d, i) -> yes.run())
+        .show();
+  }
+
+  void show(String title, String msg) {
+    new AlertDialog.Builder(this)
+        .setTitle(title)
+        .setMessage(msg)
+        .setPositiveButton("知道了", null)
+        .show();
+  }
+
+  void external(String url) {
+    if (!(url.startsWith("https://") || url.startsWith("mqqapi://"))) return;
+    try {
+      startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+    } catch (ActivityNotFoundException e) {
+      toast("没有可用的应用");
+    }
+  }
+
+  void go(Runnable page) {
+    if (writing) return;
+    history.push(page);
+    page.run();
+  }
+
+  void reset(int i) {
+    if (writing) return;
+    history.clear();
+    tab = i;
+    go(() -> root(i));
+  }
+
+  void reload() {
+    history.peek().run();
+  }
+
+  @Override
+  public void onBackPressed() {
+    if (writing) return;
+    if (history.size() > 1) {
+      history.pop();
+      reload();
+    } else if (tab != 0) reset(0);
+    else super.onBackPressed();
+  }
+
+  void page(String title) {
+    generation++;
+    pending = 0;
+    busy.setVisibility(View.INVISIBLE);
+    content.removeAllViews();
+    scroll.scrollTo(0, 0);
+    boolean auth = tab == 1 || user == null && tab == 2;
+    backdrop.setVisibility(auth ? View.VISIBLE : View.GONE);
+    LinearLayout brand = box(true);
+    ImageView mark = new ImageView(this);
+    mark.setImageResource(R.drawable.cu);
+    brand.addView(mark, dp(34), dp(34));
+    if (auth) {
+      ImageView word = new ImageView(this);
+      word.setImageResource(R.drawable.wordmark);
+      word.setPadding(dp(8), 0, 0, 0);
+      brand.addView(word, dp(115), dp(42));
+      stretch(brand, new View(this));
+    } else stretch(brand, label("  未知伤亡联机版", 16, WHITE, true));
+    TextView theme = label(light ? "☾" : "☀", 21, auth ? 0xffffffff : LILAC, false);
+    theme.setGravity(Gravity.CENTER);
+    theme.setContentDescription("切换明暗主题");
+    theme.setBackground(shape(auth ? 0x40ffffff : soft, 24));
+    theme.setOnClickListener(
+        v -> {
+          if (!writing) {
+            getPreferences(0).edit().putBoolean("light", !light).apply();
+            recreate();
+          }
+        });
+    brand.addView(theme, dp(42), dp(42));
+    add(content, brand, 0);
+    body = box(false);
+    add(content, body, auth ? 26 : 12);
+    if (auth) {
+      body.setBackground(shape(PANEL, 28));
+      body.setPadding(dp(20), dp(20), dp(20), dp(24));
+      body.setElevation(dp(6));
+    }
+    getSystemService(android.view.inputmethod.InputMethodManager.class)
+        .hideSoftInputFromWindow(body.getWindowToken(), 0);
+    LinearLayout head = box(true);
+    if (history.size() > 1) {
+      TextView back = label("‹", 30, LILAC, true);
+      back.setContentDescription("返回");
+      back.setMinWidth(dp(44));
+      back.setOnClickListener(v -> onBackPressed());
+      head.addView(back);
+    }
+    if (auth) {
+      TextView header = label(title, 25, WHITE, true);
+      header.setGravity(Gravity.CENTER);
+      stretch(head, header);
+      if (history.size() > 1) head.addView(new View(this), dp(44), dp(1));
+      add(body, head, 3);
+    } else if (!title.equals("未知伤亡")) {
+      GradientDrawable grid = (GradientDrawable) Design.grid(this);
+      grid.setCornerRadius(dp(18));
+      head.setBackground(grid);
+      head.setPadding(dp(15), dp(15), dp(15), dp(15));
+      head.setClipToOutline(true);
+      if (history.size() > 1) ((TextView) head.getChildAt(0)).setTextColor(0xffffffff);
+      head.addView(Design.icon(this, title, 0xffffffff), dp(44), dp(44));
+      LinearLayout titles = box(false);
+      titles.setPadding(dp(12), 0, 0, 0);
+      titles.addView(
+          label(
+              title.contains("验证器") || title.equals("二次验证")
+                  ? "2FA  ·  TOTP"
+                  : admin() && tab != 1 ? "CU  /  ADMIN" : "CU  /  ACCOUNT",
+              11,
+              0xffdbe8ff,
+              true));
+      titles.addView(label(title, 21, 0xffffffff, true));
+      stretch(head, titles);
+      add(body, head, 0);
+    }
+    bar.removeAllViews();
+    int[] icons = {R.drawable.home, R.drawable.game, R.drawable.account, R.drawable.menu};
+    String[] names = {"首页", "游戏授权", "我的", "更多"};
+    for (int i = 0; i < 4; i++) {
+      int index = i;
+      TextView v = label(names[i], 12, i == tab ? LILAC : MUTED, true);
+      Drawable d = getDrawable(icons[i]).mutate();
+      d.setTint(i == tab ? LILAC : MUTED);
+      v.setCompoundDrawablesWithIntrinsicBounds(null, d, null, null);
+      v.setCompoundDrawablePadding(dp(4));
+      v.setGravity(Gravity.CENTER);
+      v.setMinHeight(dp(58));
+      if (i == tab) v.setBackground(shape(soft, 19));
+      v.setOnClickListener(x -> reset(index));
+      stretch(bar, v);
+    }
+  }
+
+  @Override
+  public void onCreate(Bundle b) {
+    super.onCreate(b);
+    palette();
+    if (api == null) api = new Api(getApplicationContext());
+    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    LinearLayout layout = box(false);
+    layout.setBackgroundColor(BG);
+    if (Build.VERSION.SDK_INT >= 30) {
+      getWindow().setDecorFitsSystemWindows(false);
+      layout.setOnApplyWindowInsetsListener(
+          (v, w) -> {
+            Insets s =
+                w.getInsets(
+                    WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout()
+                        | WindowInsets.Type.ime());
+            v.setPadding(s.left, s.top, s.right, s.bottom);
+            return WindowInsets.CONSUMED;
+          });
+    }
+    busy = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+    busy.setIndeterminate(true);
+    layout.addView(busy, FULL, dp(4));
+    scroll = new ScrollView(this);
+    content = box(false);
+    content.setPadding(dp(16), dp(8), dp(16), dp(24));
+    scroll.addView(content, FULL, FIT);
+    layout.addView(scroll, new LinearLayout.LayoutParams(FULL, 0, 1));
+    bar = box(true);
+    bar.setPadding(dp(6), dp(5), dp(6), dp(5));
+    bar.setBackground(shape(PANEL, 26));
+    bar.setElevation(dp(7));
+    LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(FULL, FIT);
+    bp.setMargins(dp(12), dp(5), dp(12), dp(10));
+    layout.addView(bar, bp);
+    FrameLayout frame = new FrameLayout(this);
+    frame.setBackgroundColor(BG);
+    layout.setBackgroundColor(0);
+    backdrop = new ImageView(this);
+    backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    backdrop.setImageResource(R.drawable.hero);
+    backdrop.setColorFilter(0x64100b1d, PorterDuff.Mode.SRC_ATOP);
+    frame.addView(backdrop, FULL, FULL);
+    frame.addView(layout, FULL, FULL);
+    setContentView(frame);
+    reset(0);
+    worker.execute(
+        () -> {
+          if (api.ready())
+            runOnUiThread(
+                () -> {
+                  if (!isDestroyed() && !writing && user == null) getMe(tab);
+                });
+        });
+  }
+
+  void getMe(int index) {
+    fetch(
+        "/auth/me",
+        j -> {
+          user = j.optJSONObject("user");
+          reset(index);
+        });
+  }
+
+  void fetch(String path, Consumer<JSONObject> done) {
+    request(path, "GET", null, done);
+  }
+
+  void post(String path, JSONObject data, Consumer<JSONObject> done) {
+    request(path, "POST", data, done);
+  }
+
+  void saved(JSONObject j) {
+    toast("已完成");
+    reload();
+  }
+
+  void request(String path, String method, Object data, Consumer<JSONObject> done) {
+    boolean write = !method.equals("GET");
+    if (writing) return;
+    int ticket = generation;
+    writing = write;
+    pending++;
+    busy.setVisibility(View.VISIBLE);
+    worker.execute(
+        () -> {
+          JSONObject result;
+          try {
+            Object payload = data;
+            if (data instanceof Uri)
+              payload = Api.bytes(getContentResolver().openInputStream((Uri) data), 5242880);
+            result = api.call(path, method, payload);
+          } catch (Exception e) {
+            result =
+                json(
+                    "_http",
+                    0,
+                    "message",
+                    data instanceof Uri ? "请选择 5 MB 以内的图片" : "连接失败，请检查网络后重试");
+          }
+          JSONObject response = result;
+          runOnUiThread(
+              () -> {
+                if (isDestroyed() || ticket != generation) return;
+                if (write) writing = false;
+                if (--pending == 0) busy.setVisibility(View.INVISIBLE);
+                if (path.equals("/auth/logout")) {
+                  user = null;
+                  reset(0);
+                  return;
+                }
+                if (response.has("_http")) {
+                  String code = get(response, "code");
+                  if (code.equals("session_expired")) {
+                    user = null;
+                    reset(2);
+                  }
+                  if (code.equals("group_verification_required")) go(this::group);
+                  if (response.has("ban") && !response.isNull("ban")) {
+                    go(this::appeal);
+                    return;
+                  }
+                  show(
+                      "操作未完成",
+                      response.optString("message", "服务暂时不可用") + "\n" + get(response, "fields"));
+                  if (!write) link("重新加载", this::reload);
+                } else done.accept(response);
+              });
+        });
+  }
+}

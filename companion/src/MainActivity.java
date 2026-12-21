@@ -1,228 +1,158 @@
 package com.yirt66.cu.account;
 
-import android.app.Activity;
-import android.app.DownloadManager;
-import android.content.Intent;
-import android.content.ActivityNotFoundException;
-import android.graphics.Bitmap;
-import android.net.Uri;
-import android.net.http.SslError;
-import android.os.Build;
-import android.os.Bundle;
-import android.os.Environment;
-import android.view.Gravity;
-import android.view.View;
-import android.view.WindowInsets;
-import android.view.WindowManager;
-import android.webkit.CookieManager;
-import android.webkit.SslErrorHandler;
-import android.webkit.ValueCallback;
-import android.webkit.WebChromeClient;
-import android.webkit.WebResourceError;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.PopupMenu;
-import android.widget.ProgressBar;
-import android.widget.Toast;
-import java.net.URI;
+import static com.yirt66.cu.account.Api.json;
 
-public final class MainActivity extends Activity {
-    static final String HOST = "universal-api-production-fde6f480.up.railway.app";
-    static final String SITE = "https://" + HOST;
-    private static final int PICK = 21;
-    private WebView web;
-    private ProgressBar progress;
-    private Button retry;
-    private ValueCallback<Uri[]> picker;
-    private String retryUrl = SITE + "/";
-    private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
-    }
+import android.graphics.drawable.*;
+import android.view.*;
+import android.widget.*;
+import org.json.*;
 
-    @Override public void onCreate(Bundle state) {
-        super.onCreate(state);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xff13121b);
-        if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
-            root.setOnApplyWindowInsetsListener((view, wi) -> {
-                android.graphics.Insets safe = wi.getInsets(WindowInsets.Type.systemBars()
-                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
-                return WindowInsets.CONSUMED;
-            });
-        }
-        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        root.addView(progress, -1, dp(3));
-        retry = new Button(this);
-        retry.setText(getString(R.string.offline) + " " + getString(R.string.retry));
-        retry.setOnClickListener(v -> web.loadUrl(retryUrl));
-        retry.setVisibility(View.GONE);
-        root.addView(retry, -1, -2);
-        web = new WebView(this);
-        web.setBackgroundColor(0xff13121b);
-        root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
-        LinearLayout bar = new LinearLayout(this);
-        bar.setGravity(Gravity.CENTER);
-        addTab(bar, R.string.home, R.drawable.home, v -> open("/"));
-        addTab(bar, R.string.account, R.drawable.account, v -> open("/dashboard"));
-        addTab(bar, R.string.auth, R.drawable.game, v -> open("/game-authorization"));
-        addTab(bar, R.string.more, R.drawable.menu, this::menu);
-        root.addView(bar, -1, -2);
-        setContentView(root);
+public final class MainActivity extends Admin {
+  @Override
+  void root(int index) {
+    if (index == 0) home();
+    else if (index == 3) more();
+    else if (user == null) login(false);
+    else if (index == 1) authorize();
+    else account();
+  }
 
-        CookieManager cookies = CookieManager.getInstance();
-        cookies.setAcceptCookie(true);
-        cookies.setAcceptThirdPartyCookies(web, false);
-        WebSettings settings = web.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(false);
-        settings.setJavaScriptCanOpenWindowsAutomatically(false);
-        settings.setSupportMultipleWindows(false);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        if (Build.VERSION.SDK_INT >= 26) settings.setSafeBrowsingEnabled(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " CUAccount/1.0");
-        web.setWebChromeClient(new WebChromeClient() {
-            @Override public void onProgressChanged(WebView view, int percent) {
-                progress.setProgress(percent);
-                progress.setVisibility(percent == 100 ? View.INVISIBLE : View.VISIBLE);
-            }
-            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-                if (!trusted(view.getUrl()) || picker != null) return false;
-                picker = callback;
-                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
-                String[] types = params.getAcceptTypes();
-                boolean image = types.length > 0 && types[0].startsWith("image/");
-                pick.setType(image ? "image/*" : "*/*");
-                try { startActivityForResult(pick, PICK); }
-                catch (ActivityNotFoundException e) { finishPick(null); unavailable(); }
-                return true;
-            }
+  void home() {
+    page("未知伤亡");
+    FrameLayout hero = new FrameLayout(this);
+    hero.setBackground(shape(PANEL, 24));
+    hero.setClipToOutline(true);
+    ImageView image = new ImageView(this);
+    image.setImageResource(R.drawable.hero);
+    image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    hero.addView(image, FULL, FULL);
+    LinearLayout caption = box(false);
+    caption.setBackground(
+        new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] {0x1010131d, 0x4610131d, 0xfa0c101c}));
+    caption.setGravity(Gravity.BOTTOM);
+    caption.setPadding(dp(20), 0, dp(20), dp(16));
+    caption.addView(label("C A S U A L T I E S   U N K N O W N", 11, 0xffdac9ff, true));
+    caption.addView(label(user == null ? "准备好出发了吗？" : "欢迎回来，" + name(), 23, 0xffffffff, true));
+    caption.addView(
+        label(
+            user == null ? "登录账号，开始联机" : "账号已连接   ·   " + get(user, "email"),
+            13,
+            0xffffffff,
+            false));
+    hero.addView(caption, FULL, FULL);
+    hero.setLayoutParams(new LinearLayout.LayoutParams(FULL, dp(220)));
+    body.addView(hero);
+    primary(user == null ? "登录或注册" : "授权游戏登录", () -> reset(user == null ? 2 : 1));
+    section("联机中心");
+    row("游戏下载", "Android  ·  获取最新正式版", () -> external(Api.HOST + "/downloads/android"));
+    row("小狗神秘小屋", "加入官方群，完成入群验证", () -> go(this::group));
+    row("联机指南", "首次登录与授权码使用方法", () -> go(this::guide));
+    if (admin()) row("管理后台", "账号、联机与朱墨", () -> go(this::console));
+  }
+
+  void guide() {
+    page("联机指南");
+    section("01   登录账号");
+    hint("打开「我的」，登录或注册。按提示完成邮箱、QQ 和入群验证。");
+    section("02   在游戏中获取授权码");
+    hint("进入联机登录页，选「使用账号 App 授权」，复制 12 位授权码。");
+    section("03   确认后返回游戏");
+    hint("保持网络不变，3 分钟内在本应用确认。2 分钟内切回游戏，必要时点「我已授权」。不要使用他人发来的码。");
+    primary("游戏授权", () -> reset(1));
+    link(
+        "下载 Windows 启动器",
+        () ->
+            external(
+                "https://github.com/YIRT66/casualties-unknown-launcher/releases/latest/download/CU-Launcher-Windows-x64.zip"));
+  }
+
+  void more() {
+    page("更多");
+    if (admin()) row("管理后台", "用户、审核、联机、朱墨与接口", () -> go(this::console));
+    row("入群验证", "小狗神秘小屋  ·  1137267117", () -> go(this::group));
+    row("联机指南", "下载与登录帮助", () -> go(this::guide));
+    row("邮件服务", "查看验证码发送余量", () -> go(() -> report("邮件服务", "/auth/verification-code/quota")));
+    row("开发者中心", "接入指南和接口示例", () -> go(this::developer));
+    if (user != null)
+      row(
+          "支持作者",
+          "查看微信赞赏码",
+          () ->
+              go(
+                  () -> {
+                    page("支持作者");
+                    hint("感谢你对未知伤亡的支持。");
+                    fetch("/support/wechat.png", j -> picture(get(j, "image"), 280));
+                  }));
+    section("未知伤亡账号  ·  2.0.0");
+    hint("Android 原生客户端");
+  }
+
+  void developer() {
+    page("开发者中心");
+    section("API 地址");
+    copyable(card(), Api.BASE);
+    section("账号登录");
+    hint("使用邮箱验证码或动态码完成登录，响应包含 accessToken 和 refreshToken。");
+    copyable(
+        card(),
+        "POST /auth/login\n"
+            + "{\"identifier\":\"you@example.com\",\"password\":\"...\",\"emailCode\":\"123456\"}");
+    section("读取资料");
+    copyable(card(), "GET /auth/me\nAuthorization: Bearer <accessToken>");
+    section("刷新会话");
+    copyable(card(), "POST /auth/refresh\n{\"refreshToken\":\"...\"}");
+    hint("每次刷新后请保存新令牌。服务密钥只能在服务端使用。");
+    section("服务端发信");
+    copyable(
+        card(),
+        "POST /email/send\n"
+            + "X-API-Key: <key>\n"
+            + "{\"to\":\"you@example.com\",\"template\":\"welcome\"}");
+    if (admin()) link("管理接口密钥", () -> go(this::keys));
+  }
+
+  void authorize() {
+    page("游戏授权");
+    LinearLayout p = card();
+    line(p, "当前登录账号", 13, MINT);
+    line(p, name(), 22, WHITE);
+    line(p, get(user, "email"), 14, MUTED);
+    section("输入游戏中的授权码");
+    hint("请保持网络不变。只使用自己游戏里生成的码，切勿代他人授权。");
+    EditText code = field("12 位授权码");
+    code.setHint("ABCD-EF01-2345");
+    code.setTextSize(21);
+    code.setGravity(Gravity.CENTER);
+    primary(
+        "核对并授权",
+        () -> {
+          String value = pairCode(val(code));
+          if (value == null) {
+            toast("请输入 12 位游戏授权码");
+            return;
+          }
+          confirm(
+              "确认登录游戏？",
+              get(user, "email") + "\n授权码  " + value,
+              () ->
+                  post(
+                      "/auth/game/pair-approve",
+                      json("code", value),
+                      j -> {
+                        page("授权成功");
+                        section("现在可以返回游戏了");
+                        hint("请在 2 分钟内切回游戏，若未自动登录，请点「我已授权」。");
+                        primary("完成", () -> reset(0));
+                      }));
         });
-        web.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
-                if (!req.isForMainFrame()) return false;
-                Uri uri = req.getUrl();
-                if (trusted(uri.toString()) && !uri.getPath().startsWith("/downloads/")) return false;
-                if (req.hasGesture() || trusted(uri.toString())) external(uri);
-                return true;
-            }
-            @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
-                if (!trusted(url)) { v.stopLoading(); return; }
-                retryUrl = url;
-                retry.setVisibility(View.GONE);
-            }
-            @Override public void onReceivedSslError(WebView v, SslErrorHandler handler, SslError error) {
-                handler.cancel();
-                retry.setVisibility(View.VISIBLE);
-            }
-            @Override public void onReceivedError(WebView v, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame()) retry.setVisibility(View.VISIBLE);
-            }
-        });
-        web.setDownloadListener((url, agent, disposition, type, size) -> {
-            if (Build.VERSION.SDK_INT >= 29 && (SITE+"/api/v1/support/wechat.png").equals(url)) {
-                try {
-                    DownloadManager.Request download = new DownloadManager.Request(Uri.parse(url))
-                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,"CU-support.png");
-                    getSystemService(DownloadManager.class).enqueue(download);
-                    return;
-                } catch (RuntimeException ignored) { /* fall back to the system browser */ }
-            }
-            external(Uri.parse(url));
-        });
-        open("/");
-    }
+    link("在哪里获取授权码？", () -> go(this::guide));
+  }
 
-    static boolean trusted(String url) {
-        try {
-            URI uri = new URI(url);
-            return "https".equals(uri.getScheme()) && HOST.equalsIgnoreCase(uri.getRawAuthority())
-                && !uri.isOpaque();
-        } catch (Exception e) { return false; }
-    }
-
-    private void external(Uri uri) {
-        String scheme = uri.getScheme();
-        if (!"https".equals(scheme) && !"mailto".equals(scheme) && !"mqqapi".equals(scheme)) return;
-        try { startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)); }
-        catch (ActivityNotFoundException | SecurityException e) { unavailable(); }
-    }
-
-    private void unavailable() {
-        Toast.makeText(this, R.string.unsupported, Toast.LENGTH_SHORT).show();
-    }
-
-    private void open(String path) {
-        web.loadUrl(SITE + path);
-    }
-
-    private void addTab(LinearLayout bar, int label, int icon, View.OnClickListener action) {
-        Button tab = new Button(this, null, android.R.attr.borderlessButtonStyle);
-        tab.setText(label);
-        tab.setTextSize(12);
-        tab.setTextColor(0xfff4efff);
-        tab.setAllCaps(false);
-        tab.setCompoundDrawablesWithIntrinsicBounds(0, icon, 0, 0);
-        tab.setCompoundDrawablePadding(dp(4));
-        tab.setPadding(dp(2), dp(8), dp(2), dp(8));
-        tab.setOnClickListener(action);
-        bar.addView(tab, new LinearLayout.LayoutParams(0, -2, 1));
-    }
-
-    private void menu(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        int[] labels = {R.string.login, R.string.profile, R.string.security, R.string.apps, R.string.group,
-                        R.string.settings, R.string.developer, R.string.admin, R.string.help, R.string.support};
-        String[] paths = {"/login", "/profile", "/security", "/apps", "/verify-group",
-                          "/settings", "/developer", "/admin", "/#guide", "/support"};
-        for (int i=0; i<paths.length; i++) {
-            final String path = paths[i];
-            menu.getMenu().add(labels[i]).setOnMenuItemClickListener(item -> { open(path); return true; });
-        }
-        menu.getMenu().add(R.string.reload).setOnMenuItemClickListener(item -> { web.reload(); return true; });
-        menu.getMenu().add(R.string.external).setOnMenuItemClickListener(item -> { external(Uri.parse(SITE)); return true; });
-        menu.show();
-    }
-
-    private void finishPick(Uri file) {
-        ValueCallback<Uri[]> pending = picker;
-        picker = null;
-        if (pending != null) pending.onReceiveValue(file == null ? null : new Uri[]{file});
-    }
-
-    @Override protected void onActivityResult(int request, int result, Intent data) {
-        super.onActivityResult(request, result, data);
-        if (request != PICK) return;
-        Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
-        finishPick(uri != null && "content".equals(uri.getScheme()) && trusted(web.getUrl()) ? uri : null);
-    }
-
-    @Override public void onBackPressed() {
-        if (web.canGoBack()) web.goBack(); else super.onBackPressed();
-    }
-
-    @Override protected void onPause() {
-        web.onPause();
-        CookieManager.getInstance().flush();
-        super.onPause();
-    }
-
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
-
-    @Override protected void onDestroy() {
-        finishPick(null);
-        ((LinearLayout)web.getParent()).removeView(web);
-        web.destroy();
-        super.onDestroy();
-    }
+  static String pairCode(String raw) {
+    String s = raw.replaceAll("[-\\s]", "").toUpperCase(java.util.Locale.ROOT);
+    return s.matches("[A-F0-9]{12}") ? s : null;
+  }
 }
