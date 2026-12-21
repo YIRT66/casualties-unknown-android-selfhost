@@ -1,0 +1,9 @@
+{
+  "package": "com.yirt66.cu.account",
+  "version": "2.3.0",
+  "code": 6,
+  "commit": "80eadb2f70e9fd55a1eab50863a07b6d80bc91c6",
+  "sha256": "3e5e11c6c7f85168cafda95cea112ed3fe47c564b893abd28de63c1710037913",
+  "size": 980632,
+  "notes": "账号角色隔离、手动确认在群、账号检查、帮助和 GitHub 自动更新。"
+}
