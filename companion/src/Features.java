@@ -50,6 +50,9 @@ final class Features {
       entries.put("试玩码|生成 体验", () -> a.go(() -> a.listing("试玩码", "game-trials", "", 0)));
       entries.put("朱墨|机器人 AI 提示词 模型", () -> a.go(a::bot));
       entries.put("接口密钥|API Key", () -> a.go(a::keys));
+      entries.put("日志中心|审计日志 风险事件 联机诊断", () -> a.go(() -> a.category(2)));
+      entries.put("联机诊断|崩溃 性能 游戏报错", () -> a.go(() -> a.diagnostics("", "24", "")));
+      entries.put("风险事件|风险日志 风控检查", () -> a.go(() -> a.logs(true, "", "", "", "", 0)));
       entries.put("审计日志|事件", () -> a.go(() -> a.listing("审计日志", "audit", "", 0)));
       entries.put("官方群核对|成员 QQ", () -> a.go(a::match));
     }

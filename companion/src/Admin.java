@@ -15,6 +15,174 @@ abstract class Admin extends Member {
     String[] map = {
       "id",
       "编号",
+      "code",
+      "事件代码",
+      "occurredAt",
+      "发生时间",
+      "receivedAt",
+      "接收时间",
+      "details",
+      "详细数据",
+      "version",
+      "游戏版本",
+      "foreground",
+      "回到前台",
+      "background",
+      "进入后台",
+      "unclean_exit",
+      "异常退出",
+      "java_crash",
+      "Java 崩溃",
+      "native_crash",
+      "原生崩溃",
+      "anr",
+      "程序无响应",
+      "low_memory",
+      "内存不足",
+      "network",
+      "网络异常",
+      "signal",
+      "系统信号",
+      "null_reference",
+      "空引用",
+      "index_out_of_range",
+      "下标越界",
+      "invalid_operation",
+      "操作无效",
+      "argument",
+      "参数错误",
+      "out_of_memory",
+      "内存耗尽",
+      "missing_reference",
+      "引用丢失",
+      "android_crash",
+      "Android 崩溃",
+      "unknown",
+      "未分类错误",
+      "frames",
+      "调用栈",
+      "nativeFrames",
+      "原生调用栈",
+      "repeated",
+      "重复次数",
+      "heapMb",
+      "堆内存 MB",
+      "hitches",
+      "卡顿次数",
+      "pingMs",
+      "延迟 ms",
+      "fps",
+      "帧率",
+      "players",
+      "玩家数",
+      "objects",
+      "对象数",
+      "worstFrameMs",
+      "最长帧时间 ms",
+      "mode",
+      "联机模式",
+      "recordedAt",
+      "记录时间",
+      "banId",
+      "封禁编号",
+      "userId",
+      "用户编号",
+      "liftedAt",
+      "解除时间",
+      "user_id",
+      "关联账号",
+      "targetId",
+      "操作对象",
+      "targetUserId",
+      "操作对象",
+      "ip",
+      "IP 地址",
+      "user_agent",
+      "客户端",
+      "kind",
+      "类型代码",
+      "device_id",
+      "设备编号",
+      "deviceId",
+      "设备编号",
+      "categoryLabel",
+      "分类",
+      "result",
+      "处理结果",
+      "source",
+      "来源",
+      "created_at",
+      "记录时间",
+      "expires_at",
+      "过期时间",
+      "value_masked",
+      "封禁对象",
+      "scope",
+      "范围",
+      "playerName",
+      "玩家",
+      "reviewNote",
+      "审核意见",
+      "reviewedAt",
+      "审核时间",
+      "banExpiresAt",
+      "封禁到期",
+      "lockedUntil",
+      "锁定至",
+      "failedLogins",
+      "登录失败次数",
+      "decision",
+      "决定",
+      "riskScore",
+      "风险分",
+      "seenCount",
+      "访问次数",
+      "accounts",
+      "账号数",
+      "ua",
+      "客户端",
+      "ipPrefix",
+      "网络地址",
+      "trialId",
+      "试玩编号",
+      "usedAt",
+      "使用时间",
+      "revokedAt",
+      "撤销时间",
+      "hint",
+      "识别码",
+      "devices",
+      "设备",
+      "bans",
+      "封禁",
+      "events24h",
+      "近 24 小时事件",
+      "client_id",
+      "应用编号",
+      "origins",
+      "允许来源",
+      "pending",
+      "待审核",
+      "accepted",
+      "已通过",
+      "rejected",
+      "已驳回",
+      "unused",
+      "未使用",
+      "used",
+      "已使用",
+      "expired",
+      "已过期",
+      "revoked",
+      "已撤销",
+      "disabled",
+      "已封禁",
+      "watch",
+      "观察",
+      "ban",
+      "封禁",
+      "active",
+      "正常",
       "name",
       "名称",
       "displayName",
@@ -122,6 +290,31 @@ abstract class Admin extends Member {
     return key;
   }
 
+  String excerpt(String text) {
+    String line = text.replace('\n', ' ').trim();
+    return line.length() <= 48 ? line : line.substring(0, 48) + "…";
+  }
+
+  LinearLayout compactRecord(JSONObject item, String title, String subtitle) {
+    LinearLayout c = card();
+    line(c, title, 16, WHITE);
+    if (!subtitle.isEmpty()) line(c, excerpt(subtitle), 13, MUTED);
+    TextView more = textAction("展开详情  ﹀", () -> {});
+    add(c, more, 2);
+    TextView description = line(c, "", 14, WHITE);
+    description.setTextIsSelectable(true);
+    description.setLineSpacing(dp(4), 1.1f);
+    description.setVisibility(View.GONE);
+    more.setOnClickListener(
+        v -> {
+          boolean show = description.getVisibility() != View.VISIBLE;
+          if (show) description.setText(describe(item));
+          description.setVisibility(show ? View.VISIBLE : View.GONE);
+          more.setText(show ? "收起详情  ︿" : "展开详情  ﹀");
+        });
+    return c;
+  }
+
   String describe(JSONObject obj) {
     StringBuilder b = new StringBuilder();
     Iterator<String> it = obj.keys();
@@ -144,7 +337,9 @@ abstract class Admin extends Member {
           else b.append(arr.optString(i)).append("  ");
         }
         if (arr.length() > 60) b.append("… 共 ").append(arr.length()).append(" 项");
-      } else b.append(value);
+      } else if (key.equals("status") || key.equals("decision"))
+        b.append(caption(String.valueOf(value)));
+      else b.append(value);
     }
     return b.toString();
   }
@@ -166,13 +361,45 @@ abstract class Admin extends Member {
         path,
         j -> {
           JSONArray items = j.optJSONArray("items");
-          if (items == null) details(j);
+          if (items == null && restricted(path)) {
+            Iterator<String> keys = j.keys();
+            JSONObject summary = json();
+            while (keys.hasNext()) {
+              String k = keys.next();
+              Object value = j.opt(k);
+              if (value instanceof JSONObject || value instanceof JSONArray) {
+                compactRecord(
+                    json(k, value),
+                    caption(k),
+                    value instanceof JSONArray ? ((JSONArray) value).length() + " 条记录" : "查看分项");
+              } else
+                try {
+                  summary.put(k, value);
+                } catch (JSONException ignored) {
+                }
+            }
+            if (!describe(summary).isEmpty()) details(summary);
+          } else if (items == null) details(j);
           else {
             j.remove("items");
             if (!describe(j).isEmpty()) details(j);
             if (items.length() == 0) hint("暂无记录");
             for (int i = 0; i < items.length(); i++)
-              if (items.optJSONObject(i) != null) details(items.optJSONObject(i));
+              if (items.optJSONObject(i) != null) {
+                JSONObject item = items.optJSONObject(i);
+                if (restricted(path)) {
+                  String name = first(item, "playerName", "name", "deviceId", "qqMasked", "id");
+                  if (item.has("banId"))
+                    name =
+                        (item.optBoolean("active") ? "封禁中" : "已结束")
+                            + "  ·  "
+                            + shortId(get(item, "userId"));
+                  compactRecord(
+                      item,
+                      name.isEmpty() ? title + " · " + (i + 1) : excerpt(name),
+                      first(item, "reason", "ua", "status", "createdAt"));
+                } else details(item);
+              }
           }
         });
   }
@@ -220,29 +447,330 @@ abstract class Admin extends Member {
                   + "    失败 "
                   + get(mail, "failed"));
         });
-    section("账号与审核");
-    row("手动确认在群", "找到账号，核对官方群成员后确认", () -> go(() -> listing("入群核实", "users", "", 0)));
-    row("用户管理", "搜索、封禁、解锁与会话控制", () -> go(() -> listing("用户管理", "users", "", 0)));
-    row("封禁申诉", "审核与处理历史", () -> go(() -> listing("封禁申诉", "ban-appeals", "", 0)));
-    entry("QQ 绑定封禁", A + "qq-binding-bans");
-    row("官方群核对", "匹配群成员和已注册账号", () -> go(this::match));
-    section("游戏服务");
-    row("在线玩家", "联机状态与房间", () -> go(() -> listing("在线玩家", "game-presence", "", 0)));
-    entry("联机诊断", A + "game-diagnostics");
-    row("试玩码", "生成、查看与撤销", () -> go(() -> listing("试玩码", "game-trials", "", 0)));
-    row("朱墨", "聊天、模型和群绑定", () -> go(this::bot));
-    section("服务与安全");
-    row("审计日志", "按事件查询", () -> go(() -> listing("审计日志", "audit", "", 0)));
-    row("接口密钥", "创建和撤销服务密钥", () -> go(this::keys));
-    row("接入应用", "管理跨站授权来源", () -> go(this::clients));
-    entry("风控统计", "/guard/stats");
-    entry("设备列表", "/guard/devices");
-    entry("风险事件", "/guard/events");
-    row("封禁记录", "查看与解除风控封禁", () -> go(() -> listing("封禁记录", "guard", "", 0)));
+    section("管理分类");
+    row("账号与审核", "用户管理 · 入群核实 · 申诉", () -> go(() -> category(0)));
+    row("游戏服务", "在线玩家 · 联机诊断 · 试玩码", () -> go(() -> category(1)));
+    row("日志中心", "审计日志 · 风险事件 · 分级筛选", () -> go(() -> category(2)));
+    row("安全风控", "设备 · 封禁记录 · 风控统计", () -> go(() -> category(3)));
+    row("应用与服务", "朱墨 · 接入应用 · 接口密钥", () -> go(() -> category(4)));
+  }
+
+  void category(int group) {
+    if (!allowAdmin()) return;
+    page(new String[] {"账号与审核", "游戏服务", "日志中心", "安全风控", "应用与服务"}[group]);
+    switch (group) {
+      case 0:
+        row("用户管理", "搜索账号、查看资料和管理会话", () -> go(() -> listing("用户管理", "users", "", 0)));
+        row("手动确认在群", "核对官方群成员身份", () -> go(() -> listing("入群核实", "users", "", 0)));
+        row("官方群核对", "匹配群成员和已注册账号", () -> go(this::match));
+        section("申诉与限制");
+        row("封禁申诉", "待审核和处理历史", () -> go(() -> listing("封禁申诉", "ban-appeals", "", 0)));
+        entry("QQ 绑定封禁", A + "qq-binding-bans");
+        break;
+      case 1:
+        row("在线玩家", "联机状态与房间", () -> go(() -> listing("在线玩家", "game-presence", "", 0)));
+        row("联机诊断", "崩溃、游戏报错与性能记录", () -> go(() -> diagnostics("", "24", "")));
+        row("试玩码", "生成、查看与撤销", () -> go(() -> listing("试玩码", "game-trials", "", 0)));
+        break;
+      case 2:
+        row("审计日志", "账号登录、授权与管理操作", () -> go(() -> logs(false, "", "", "", "", 0)));
+        row("风险事件", "风控检查、观察与封禁", () -> go(() -> logs(true, "", "", "", "", 0)));
+        row("联机诊断", "按类型和时间查找游戏日志", () -> go(() -> diagnostics("", "24", "")));
+        section("常用筛选");
+        row("登录失败", "查看失败的登录尝试", () -> go(() -> logs(false, "", "登录失败", "access", "", 0)));
+        row("入群验证", "管理员手动确认记录", () -> go(() -> logs(false, "", "入群", "admin", "", 0)));
+        row("严重事件", "仅查看严重级别的审计日志", () -> go(() -> logs(false, "", "", "", "critical", 0)));
+        break;
+      case 3:
+        entry("风控统计", "/guard/stats");
+        entry("设备列表", "/guard/devices");
+        row("风险事件", "按类型与级别筛选", () -> go(() -> logs(true, "", "", "", "", 0)));
+        row("封禁记录", "查看与解除风控封禁", () -> go(() -> listing("封禁记录", "guard", "", 0)));
+        break;
+      case 4:
+        row("朱墨", "聊天、模型和群绑定", () -> go(this::bot));
+        row("接口密钥", "创建和撤销服务密钥", () -> go(this::keys));
+        row("接入应用", "管理跨站授权来源", () -> go(this::clients));
+        break;
+    }
+  }
+
+  private String shortId(String id) {
+    return id.substring(0, Math.min(8, id.length()));
+  }
+
+  private String localTime(String iso) {
+    if (iso.isEmpty()) return "";
+    try {
+      java.text.SimpleDateFormat utc =
+          new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US);
+      utc.setTimeZone(TimeZone.getTimeZone("UTC"));
+      if (iso.endsWith("Z"))
+        return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+            .format(utc.parse(iso));
+    } catch (java.text.ParseException ignored) {
+    }
+    return iso;
+  }
+
+  private String choice(Map<String, String> options, String key) {
+    return options.containsKey(key) ? options.get(key) : key;
+  }
+
+  private TextView picker(
+      String title,
+      Map<String, String> options,
+      String key,
+      java.util.function.Consumer<String> picked) {
+    String[] keys = options.keySet().toArray(new String[0]);
+    String[] names = options.values().toArray(new String[0]);
+    return button(
+        choice(options, key) + "  ▾",
+        key.isEmpty() ? WHITE : LILAC,
+        () ->
+            new android.app.AlertDialog.Builder(this)
+                .setTitle(title)
+                .setSingleChoiceItems(
+                    names,
+                    Arrays.asList(keys).indexOf(key),
+                    (d, i) -> {
+                      d.dismiss();
+                      if (i >= 0) picked.accept(keys[i]);
+                    })
+                .show());
+  }
+
+  void diagnostics(String kind, String hours, String before) {
+    if (!allowAdmin()) return;
+    page("联机诊断");
+    Map<String, String> groups = new LinkedHashMap<>(), times = new LinkedHashMap<>();
+    groups.put("", "全部类型");
+    groups.put("crash", "崩溃与无响应");
+    groups.put("unity", "游戏报错");
+    groups.put("performance", "性能采样");
+    groups.put("lifecycle", "前后台与退出");
+    times.put("1", "最近 1 小时");
+    times.put("24", "最近 24 小时");
+    times.put("168", "最近 7 天");
+    LinearLayout filters = box(true);
+    stretch(
+        filters,
+        picker("诊断类型", groups, kind, next -> replacePage(() -> diagnostics(next, hours, ""))));
+    filters.addView(new View(this), dp(8), 1);
+    stretch(
+        filters,
+        picker("时间范围", times, hours, next -> replacePage(() -> diagnostics(kind, next, ""))));
+    add(body, filters, 8);
+    placeholder();
+    fetch(
+        A
+            + "game-diagnostics?limit=20&hours="
+            + hours
+            + (kind.isEmpty() ? "" : "&kind=" + kind)
+            + (before.isEmpty() ? "" : "&before=" + Uri.encode(before)),
+        j -> {
+          JSONArray logs = j.optJSONArray("logs");
+          if (logs == null || logs.length() == 0) {
+            hint("该时段暂无匹配的诊断记录");
+            return;
+          }
+          for (int i = 0; i < logs.length(); i++) {
+            JSONObject item = logs.optJSONObject(i);
+            if (item == null) continue;
+            JSONObject d = item.optJSONObject("details");
+            String type = get(item, "kind");
+            String about =
+                "performance".equals(type)
+                    ? get(d, "fps") + " FPS · 卡顿 " + get(d, "hitches") + " 次"
+                    : caption(get(d, "code"));
+            compactRecord(
+                item,
+                choice(groups, type) + "  ·  " + about,
+                localTime(get(item, "occurredAt")) + "  ·  " + get(item, "version"));
+          }
+          String next = get(j, "nextBefore");
+          if (!next.isEmpty()) link("更早的记录", () -> go(() -> diagnostics(kind, hours, next)));
+        });
+  }
+
+  void logs(boolean risk, String userId, String query, String group, String level, int offset) {
+    if (!allowAdmin()) return;
+    page(risk ? "风险事件" : "审计日志");
+    if (!userId.isEmpty()) hint("关联账号和操作对象  ·  " + shortId(userId));
+    Map<String, String> levels = new LinkedHashMap<>(), groups = new LinkedHashMap<>();
+    levels.put("", "全部级别");
+    levels.put("info", "信息");
+    levels.put("warn", "警告");
+    levels.put("error", "错误");
+    levels.put("critical", "严重");
+    groups.put("", "全部分类");
+    if (risk) {
+      groups.put("check", "风控检查");
+      groups.put("ban", "封禁");
+      groups.put("watch", "观察");
+      groups.put("unban", "解封");
+    }
+    EditText q = field(risk ? "事件类型（完整代码）" : "搜索事件，如登录失败、入群", query, false);
+    q.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(64)});
+    body.removeView(q);
+    LinearLayout search = box(true);
+    stretch(search, q);
+    Runnable submit =
+        () -> replacePage(() -> logs(risk, userId, val(q), risk ? "" : group, level, 0));
+    search.addView(textAction("搜索", submit), dp(62), dp(50));
+    q.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+    q.setOnEditorActionListener(
+        (v, key, e) -> {
+          if (key != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
+          submit.run();
+          return true;
+        });
+    add(body, search, 4);
+    LinearLayout filters = box(true);
+    add(body, filters, 10);
+    if (!query.isEmpty() || !group.isEmpty() || !level.isEmpty())
+      add(body, textAction("清除筛选", () -> replacePage(() -> logs(risk, userId, "", "", "", 0))), 0);
+    String path =
+        (risk ? "/guard/events" : A + "audit")
+            + "?limit=20&offset="
+            + offset
+            + (level.isEmpty() ? "" : "&severity=" + Uri.encode(level))
+            + (userId.isEmpty() ? "" : "&userId=" + Uri.encode(userId))
+            + (group.isEmpty() ? "" : (risk ? "&kind=" : "&category=") + Uri.encode(group))
+            + (query.isEmpty() ? "" : (risk ? "&kind=" : "&search=") + Uri.encode(query));
+    placeholder();
+    fetch(
+        path,
+        j -> {
+          JSONArray catalog = j.optJSONArray("categories");
+          if (catalog != null)
+            for (int i = 0; i < catalog.length(); i++) {
+              JSONObject g = catalog.optJSONObject(i);
+              if (g != null) groups.put(get(g, "id"), get(g, "label"));
+            }
+          stretch(
+              filters,
+              picker(
+                  "事件分类",
+                  groups,
+                  group,
+                  next ->
+                      replacePage(() -> logs(risk, userId, risk ? "" : val(q), next, level, 0))));
+          filters.addView(new View(this), dp(8), 1);
+          stretch(
+              filters,
+              picker(
+                  "事件级别",
+                  levels,
+                  level,
+                  next -> replacePage(() -> logs(risk, userId, query, group, next, 0))));
+          int total = j.optInt("total");
+          JSONArray events = j.optJSONArray("items");
+          pair(
+              "共 " + total + " 条  ·  第 " + (offset / 20 + 1) + " 页",
+              () -> scroll.smoothScrollTo(0, 0),
+              "刷新",
+              this::reload);
+          if (events == null || events.length() == 0) hint("没有匹配的事件，可更换分类或清除筛选。");
+          String day = "";
+          for (int i = 0; events != null && i < events.length(); i++) {
+            JSONObject event = events.optJSONObject(i);
+            if (event == null) continue;
+            String time = localTime(get(event, "created_at"));
+            String date = time.length() >= 10 ? time.substring(0, 10) : "";
+            if (!date.equals(day)) {
+              section(date);
+              day = date;
+            }
+            String kind = get(event, "kind"), severity = get(event, "severity");
+            String title = risk ? choice(groups, kind) : first(event, "title", "event");
+            String result = get(event, "result");
+            String actor = get(event, "user_id"), target = get(event, "targetId");
+            String stamp = time.length() >= 19 ? time.substring(11, 19) : time;
+            LinearLayout c = card(), heading = box(true);
+            add(c, heading, 0);
+            stretch(heading, label(title, 16, WHITE, true));
+            int color =
+                "info".equals(severity) ? MINT : "warn".equals(severity) ? 0xffc48522 : 0xffe25a6b;
+            TextView badge = label(choice(levels, severity), 12, color, true);
+            badge.setBackground(shape(soft, 10));
+            badge.setPadding(dp(10), dp(4), dp(10), dp(4));
+            heading.addView(badge);
+            line(
+                c,
+                (risk ? get(event, "source") : get(event, "categoryLabel"))
+                    + "  ·  "
+                    + stamp
+                    + (result.isEmpty() ? "" : "  ·  " + result),
+                13,
+                MUTED);
+            if (!actor.isEmpty() || !target.isEmpty())
+              line(
+                  c,
+                  (actor.isEmpty() ? "" : "账号 " + shortId(actor))
+                      + (target.isEmpty() ? "" : "   对象 " + shortId(target)),
+                  13,
+                  MUTED);
+            c.setOnClickListener(
+                v ->
+                    go(
+                        () -> {
+                          if (!allowAdmin()) return;
+                          page("事件详情");
+                          section(title);
+                          hint(choice(levels, severity) + "  ·  " + time);
+                          if (!actor.isEmpty())
+                            row("关联账号", actor, () -> go(() -> person(Uri.encode(actor))));
+                          if (!target.isEmpty()
+                              && !"admin_user_deleted".equals(get(event, "event")))
+                            row("操作对象", target, () -> go(() -> person(Uri.encode(target))));
+                          section("事件来源");
+                          JSONObject fields = json();
+                          for (String k :
+                              new String[] {
+                                "id",
+                                "event",
+                                "kind",
+                                "source",
+                                "categoryLabel",
+                                "result",
+                                "targetId",
+                                "ip",
+                                "user_agent",
+                                "device_id"
+                              })
+                            try {
+                              if (!event.isNull(k)) fields.put(k, event.get(k));
+                            } catch (JSONException ignored) {
+                            }
+                          details(fields);
+                          JSONObject meta = event.optJSONObject("meta");
+                          if (meta != null && meta.length() > 0) {
+                            section("附加信息");
+                            details(meta);
+                          }
+                        }));
+            Motion.press(c);
+          }
+          if (offset > 0)
+            link(
+                "上一页",
+                () ->
+                    replacePage(
+                        () -> logs(risk, userId, query, group, level, Math.max(0, offset - 20))));
+          if (offset + 20 < total)
+            link(
+                "下一页",
+                () -> replacePage(() -> logs(risk, userId, query, group, level, offset + 20)));
+        });
   }
 
   void listing(String title, String kind, String filter, int offset) {
     if (!allowAdmin()) return;
+    if (kind.equals("audit")) {
+      logs(false, "", filter, "", "", offset);
+      return;
+    }
     listing(title, kind, filter, offset, "");
   }
 
@@ -251,7 +779,6 @@ abstract class Admin extends Member {
     page(title);
     boolean appeals = kind.equals("ban-appeals"),
         trials = kind.equals("game-trials"),
-        audit = kind.equals("audit"),
         guard = kind.equals("guard");
     if (appeals)
       link(
@@ -259,11 +786,7 @@ abstract class Admin extends Member {
           () -> go(() -> listing(title, kind, filter.isEmpty() ? "resolved" : "", 0)));
     else if (trials) link("生成试玩码", () -> go(this::trial));
     else if (!guard) {
-      EditText q =
-          field(
-              audit ? "事件名称" : "搜索玩家" + (kind.equals("users") ? "（QQ 号请加 qq:）" : ""),
-              filter,
-              false);
+      EditText q = field("搜索玩家" + (kind.equals("users") ? "（QQ 号请加 qq:）" : ""), filter, false);
       Runnable search =
           () -> {
             String term = val(q);
@@ -325,7 +848,7 @@ abstract class Admin extends Member {
               ? "&scope=resolved"
               : kind.equals("users") && filter.startsWith("qq:")
                   ? "&qq=" + Uri.encode(filter.substring(3))
-                  : "&" + (audit ? "event" : "search") + "=" + Uri.encode(filter);
+                  : "&search=" + Uri.encode(filter);
     placeholder();
     fetch(
         path,
@@ -384,7 +907,18 @@ abstract class Admin extends Member {
                   () -> go(() -> person(id)));
               continue;
             }
-            LinearLayout c = details(item);
+            String status = caption(get(item, "status"));
+            String headline =
+                appeals
+                    ? first(item, "playerName", "id") + "  ·  " + status
+                    : trials
+                        ? "试玩码 " + get(item, "hint") + "  ·  " + status
+                        : first(item, "value_masked", "scope", "id");
+            String subtitle =
+                appeals
+                    ? get(item, "reason")
+                    : trials ? "到期 " + localTime(get(item, "expiresAt")) : get(item, "reason");
+            LinearLayout c = compactRecord(item, headline, subtitle);
             if (appeals && filter.isEmpty()) action(c, "审核申诉", () -> go(() -> review(item)));
             if (trials && item.isNull("revokedAt"))
               action(
@@ -444,9 +978,36 @@ abstract class Admin extends Member {
             }
           }
           j.remove("groupApproved");
-          details(j);
+          section("账号信息");
+          row(
+              "资料与安全状态",
+              get(who, "email"),
+              () ->
+                  go(
+                      () -> {
+                        if (!allowAdmin()) return;
+                        page("资料与安全状态");
+                        details(who);
+                        section("安全状态");
+                        JSONObject state = json();
+                        for (String k :
+                            new String[] {
+                              "status",
+                              "banReason",
+                              "banExpiresAt",
+                              "lockedUntil",
+                              "failedLogins",
+                              "activeSessions"
+                            })
+                          try {
+                            if (!j.isNull(k)) state.put(k, j.get(k));
+                          } catch (JSONException ignored) {
+                          }
+                        details(state);
+                      }));
           entry("游戏关联", path + "/game-links");
-          entry("审计日志", A + "audit?userId=" + id);
+          row("审计日志", "查看该账号参与和涉及的事件", () -> go(() -> logs(false, id, "", "", "", 0)));
+          section("访问控制");
           danger("解锁账号", () -> post(path + "/unlock", json(), this::saved));
           danger("撤销全部会话", () -> post(path + "/revoke-sessions", json(), this::saved));
           if (get(who, "role").equals("admin")) return;
@@ -482,6 +1043,7 @@ abstract class Admin extends Member {
                       this::saved);
                 });
           }
+          section("危险操作");
           EditText verify = field("永久删除须输入完整用户编号");
           danger(
               "永久删除账号及数据",
@@ -624,7 +1186,10 @@ abstract class Admin extends Member {
             JSONObject item = a.optJSONObject(i);
             String id = first(item, key, "clientId", "id");
             action(
-                details(item),
+                compactRecord(
+                    item,
+                    first(item, "name", "clientId", "client_id", "id"),
+                    first(item, "hint", "createdAt", "created_at")),
                 "撤销",
                 () ->
                     confirm(
@@ -649,6 +1214,7 @@ abstract class Admin extends Member {
                   + " 个群   ·   "
                   + (j.optBoolean("hasSecret") ? "已配置密钥" : "待配置"));
           if (!get(j, "lastError").isEmpty()) hint(get(j, "lastError"));
+          section("连接与对话");
           copyable(card(), get(j, "callbackUrl"));
           CheckBox on = check("启用朱墨", j.optBoolean("enabled")),
               ambient = check("允许主动插话", j.optBoolean("ambientEnabled"));
@@ -658,7 +1224,21 @@ abstract class Admin extends Member {
           for (int i = 0; i < 3; i++) {
             int slot = i;
             JSONObject p = providers == null ? null : providers.optJSONObject(i);
-            section("模型 " + (i + 1));
+            LinearLayout parent = body, panel = box(false);
+            String model = get(p, "model");
+            TextView heading =
+                button(
+                    "模型 " + (i + 1) + " · " + (model.isEmpty() ? "未配置" : model) + "  ▾",
+                    WHITE,
+                    () -> {});
+            add(parent, heading, 12);
+            add(parent, panel, 0);
+            panel.setVisibility(View.GONE);
+            heading.setOnClickListener(
+                v ->
+                    panel.setVisibility(
+                        panel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+            body = panel;
             EditText[] f = inputs[i];
             f[0] = field("接口地址", get(p, "baseURL"), false);
             f[1] = field("模型名称", get(p, "model"), false);
@@ -682,6 +1262,7 @@ abstract class Admin extends Member {
                               .setItems(names, (d, k) -> f[1].setText(names[k]))
                               .show();
                         }));
+            body = parent;
           }
           primary(
               "保存朱墨配置",
@@ -710,6 +1291,7 @@ abstract class Admin extends Member {
                                 list),
                             this::saved));
               });
+          section("绑定管理");
           for (boolean owner : new boolean[] {false, true})
             link(
                 owner ? "生成主人绑定码" : "生成官方群绑定码",
