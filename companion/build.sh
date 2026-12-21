@@ -18,7 +18,8 @@ javac --release 8 -Xlint:-options -encoding UTF-8 -classpath "$platform:$qr" -d 
 java -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 24 --lib "$platform" --output "$tmp/dex" "$tmp"/classes/com/yirt66/cu/account/*.class "$qr"
 (cd "$tmp/dex" && zip -q -0 "$tmp/plain.apk" classes.dex)
 "$bt/zipalign" -f 4 "$tmp/plain.apk" "$tmp/aligned.apk"
-apk=bin/CU-Account-2.5.0.apk
+version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml)
+apk="bin/CU-Account-$version.apk"
 "$bt/apksigner" sign --ks "$CU_KEYSTORE" --ks-pass env:CU_STORE_PASS --ks-key-alias cu-account --out "$apk" "$tmp/aligned.apk"
 "$bt/apksigner" verify --verbose --print-certs "$apk"
 "$bt/zipalign" -c 4 "$apk"

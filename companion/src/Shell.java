@@ -14,6 +14,7 @@ import android.widget.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import org.json.*;
 
 abstract class Shell extends Activity {
@@ -916,6 +917,11 @@ abstract class Shell extends Activity {
   }
 
   void request(String path, String method, Object data, Consumer<JSONObject> done) {
+    request(path, method, data, done, response -> false);
+  }
+
+  void request(String path, String method, Object data, Consumer<JSONObject> done,
+      Predicate<JSONObject> handledError) {
     boolean privileged = restricted(path);
     if (privileged && !allowAdmin()) return;
     boolean write = !method.equals("GET");
@@ -990,6 +996,7 @@ abstract class Shell extends Activity {
                     go(this::appeal);
                     return;
                   }
+                  if (handledError.test(response)) return;
                   show(
                       "操作未完成",
                       response.optString("message", "服务暂时不可用") + "\n" + get(response, "fields"));

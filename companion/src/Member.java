@@ -6,6 +6,9 @@ import android.app.*;
 import android.content.*;
 import android.graphics.*;
 import android.net.Uri;
+import android.os.SystemClock;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
@@ -13,6 +16,22 @@ import org.json.*;
 
 abstract class Member extends Shell {
   abstract void console();
+
+  private final Map<String, Long> mailResend = new HashMap<>();
+
+  private String mailKey(String email) {
+    return email.trim().toLowerCase(Locale.ROOT);
+  }
+
+  private long resendMillis(String email) {
+    return Math.max(0L, mailResend.getOrDefault(mailKey(email), 0L) - SystemClock.elapsedRealtime());
+  }
+
+  private void startMailCooldown(String email, int seconds) {
+    long now = SystemClock.elapsedRealtime();
+    mailResend.values().removeIf(until -> until <= now);
+    mailResend.merge(mailKey(email), now + 1_000L * Math.max(1, Math.min(60, seconds)), Math::max);
+  }
 
   boolean admin() {
     return "admin".equals(get(user, "role"));
@@ -33,23 +52,55 @@ abstract class Member extends Shell {
     LinearLayout mailBox = box(false), factorBox = box(false);
     body = mailBox;
     EditText code = field("邮箱验证码");
-    TextView send =
-        textAction(
-            "发送验证码",
-            () -> {
-              if (!val(email).contains("@")) {
-                email.setError("请填写邮箱地址");
-                email.requestFocus();
-                return;
-              }
-              post(
-                  "/auth/verification-code/send",
-                  json("email", val(email), "purpose", register ? "register" : "login"),
-                  j -> {
-                    toast("请查收邮件");
-                    code.requestFocus();
-                  });
-            });
+    TextView send = textAction("发送验证码", () -> {});
+    Runnable countdown = new Runnable() {
+      @Override public void run() {
+        send.removeCallbacks(this);
+        long millis = resendMillis(val(email));
+        long seconds = (millis + 999L) / 1000L;
+        send.setEnabled(seconds == 0);
+        send.setAlpha(seconds == 0 ? 1f : .55f);
+        send.setText(seconds == 0 ? "发送验证码" : seconds + " 秒后重发");
+        if (millis > 0 && send.isAttachedToWindow())
+          send.postDelayed(this, ((millis - 1L) % 1000L) + 1L);
+      }
+    };
+    send.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+      @Override public void onViewAttachedToWindow(View v) { countdown.run(); }
+      @Override public void onViewDetachedFromWindow(View v) { send.removeCallbacks(countdown); }
+    });
+    email.addTextChangedListener(new TextWatcher() {
+      @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+      @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+      @Override public void afterTextChanged(Editable s) { countdown.run(); }
+    });
+    send.setOnClickListener(v -> {
+      String address = val(email);
+      if (resendMillis(address) > 0) {
+        countdown.run();
+        return;
+      }
+      if (!address.contains("@")) {
+        email.setError("请填写邮箱地址");
+        email.requestFocus();
+        return;
+      }
+      request("/auth/verification-code/send", "POST",
+          json("email", address, "purpose", register ? "register" : "login"),
+          j -> {
+            startMailCooldown(address, j.optInt("resendAfter", 60));
+            countdown.run();
+            toast("请查收邮件");
+            if (mailKey(address).equals(mailKey(val(email)))) code.requestFocus();
+          },
+          j -> {
+            if (!"vcode_cooldown".equals(get(j, "code"))) return false;
+            startMailCooldown(address, j.optInt("retryAfter", 60));
+            countdown.run();
+            toast(j.optString("message", "请稍后重发"));
+            return true;
+          });
+    });
     mailBox.removeView(code);
     LinearLayout codeRow = box(true);
     stretch(codeRow, code);
