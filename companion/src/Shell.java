@@ -117,7 +117,7 @@ abstract class Shell extends Activity {
   int tab, generation, pending;
   boolean writing;
   final Deque<Runnable> history = new ArrayDeque<>();
-  LinearLayout body, toolbar, layout;
+  LinearLayout body, toolbar, layout, accessory;
   FrameLayout frame;
   Dock bar;
 
@@ -697,6 +697,7 @@ abstract class Shell extends Activity {
     busy.setVisibility(View.INVISIBLE);
     content.removeAllViews();
     toolbar.removeAllViews();
+    accessory.removeAllViews();
     returnY = 0;
     scroll.scrollTo(0, 0);
     toolbar.setBackgroundColor(0);
@@ -735,7 +736,7 @@ abstract class Shell extends Activity {
       adminLink.setPadding(0, 0, dp(14), 0);
       brand.addView(adminLink);
     }
-    if (history.size() == 1 && !auth) {
+    if (history.size() == 1 && !auth && tab != 4) {
       ImageView search = new ImageView(this);
       search.setImageResource(R.drawable.search);
       search.setColorFilter(WHITE);
@@ -770,18 +771,21 @@ abstract class Shell extends Activity {
     Motion.enter(body, direction * dp(30), direction == 0 ? dp(12) : 0, 0);
     direction = 0;
     bar.removeAllViews();
-    int[] icons = {R.drawable.home, R.drawable.game, R.drawable.account, R.drawable.menu};
-    String[] names = {"首页", "游戏授权", "我的", "更多"};
-    for (int i = 0; i < 4; i++) {
-      int index = i;
-      TextView v = label(names[i], 12, i == tab ? LILAC : MUTED, true);
+    int[] icons = {
+      R.drawable.home, R.drawable.game, R.drawable.chat, R.drawable.account, R.drawable.menu
+    };
+    String[] names = {"首页", "授权", "朱墨", "我的", "更多"};
+    int[] routes = {0, 1, 4, 2, 3};
+    for (int i = 0; i < routes.length; i++) {
+      int index = routes[i];
+      TextView v = label(names[i], 12, index == tab ? LILAC : MUTED, true);
       Drawable d = getDrawable(icons[i]).mutate();
-      d.setTint(i == tab ? LILAC : MUTED);
+      d.setTint(index == tab ? LILAC : MUTED);
       v.setCompoundDrawablesWithIntrinsicBounds(null, d, null, null);
       v.setCompoundDrawablePadding(dp(4));
       v.setGravity(Gravity.CENTER);
       v.setMinHeight(dp(58));
-      v.setSelected(i == tab);
+      v.setSelected(index == tab);
       v.setOnClickListener(
           x -> {
             if (index == tab && history.size() == 1) scroll.smoothScrollTo(0, 0);
@@ -789,9 +793,9 @@ abstract class Shell extends Activity {
           });
       stretch(bar, v);
       Motion.press(v);
-      if (i == tab && previousTab != tab) Motion.select(v, dp(5));
+      if (index == tab && previousTab != tab) Motion.select(v, dp(5));
     }
-    bar.moveTo(tab);
+    bar.moveTo(tab == 4 ? 2 : tab >= 2 ? tab + 1 : tab);
     previousTab = tab;
   }
 
@@ -837,6 +841,8 @@ abstract class Shell extends Activity {
     content.setPadding(dp(16), dp(8), dp(16), dp(24));
     scroll.addView(content, FULL, FIT);
     layout.addView(scroll, new LinearLayout.LayoutParams(FULL, 0, 1));
+    accessory = box(false);
+    layout.addView(accessory, FULL, FIT);
     bar = new Dock(this);
     bar.setPadding(dp(6), dp(5), dp(6), dp(5));
     bar.setBackground(shape(PANEL, 26));

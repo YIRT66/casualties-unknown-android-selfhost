@@ -9,6 +9,23 @@ import org.json.*;
 
 public final class MainActivity extends Admin {
   Updates updates;
+  final Chat chat = new Chat(this);
+
+  @Override
+  void clearLocal() {
+    super.clearLocal();
+    chat.clear();
+  }
+
+  void server(boolean launch) {
+    boolean[] once = {launch};
+    go(
+        () -> {
+          boolean open = once[0];
+          once[0] = false;
+          new GameSetup(this).open(open);
+        });
+  }
 
   @Override
   public void onCreate(android.os.Bundle state) {
@@ -20,6 +37,12 @@ public final class MainActivity extends Admin {
   protected void onResume() {
     super.onResume();
     updates.foreground();
+  }
+
+  @Override
+  protected void onPause() {
+    updates.background();
+    super.onPause();
   }
 
   void updatePage() {
@@ -35,7 +58,7 @@ public final class MainActivity extends Admin {
     hint("只使用自己游戏中生成的 12 位码。保持网络不变，授权后切回游戏。过期或换网后请重新生成。");
     link("查看联机指南", () -> go(this::guide));
     section("怎样更新客户端？");
-    hint("版本更新仅下载账号应用。Android 弹窗确认安装后，会保留已安装版本的账号数据。");
+    hint("发现账号 App 新版本后，需要更新才能继续。请在 Android 安装窗口中确认。游戏安装包单独更新。");
     link("检查版本", () -> go(this::updatePage));
   }
 
@@ -44,6 +67,7 @@ public final class MainActivity extends Admin {
     if (index == 0) home();
     else if (index == 3) more();
     else if (user == null) login(false);
+    else if (index == 4) chat.open();
     else if (index == 1) authorize();
     else account();
   }
@@ -99,6 +123,8 @@ public final class MainActivity extends Admin {
     caption.addView(play, lp);
     hero.addView(caption, FULL, FIT);
     add(body, hero, 8);
+    primary("一键配置主服", () -> server(true));
+    row("和朱墨聊天", "查图鉴、控制台指令和百科", () -> reset(4));
     if (user != null && user.optBoolean("groupVerificationRequired"))
       row("完成入群验证", "验证后即可授权游戏", () -> go(this::group));
     if (user != null) {
@@ -147,6 +173,7 @@ public final class MainActivity extends Admin {
 
   void more() {
     page("更多");
+    row("主服地址与设置", "查看 HTTPS 和 UDP 配置", () -> server(false));
     if (admin()) row("管理后台", "用户、审核、联机、朱墨与接口", () -> go(this::console));
     row("入群验证", "小狗神秘小屋  ·  1137267117", () -> go(this::group));
     row("联机指南", "下载与登录帮助", () -> go(this::guide));

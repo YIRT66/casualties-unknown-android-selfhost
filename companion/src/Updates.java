@@ -24,6 +24,62 @@ final class Updates {
   private String status = "";
   private JSONObject release;
   private int view = -1;
+  private android.app.AlertDialog gate;
+  private long lastStarted;
+  private boolean active;
+  private final android.os.Handler handler =
+      new android.os.Handler(android.os.Looper.getMainLooper());
+  private final Runnable poll =
+      new Runnable() {
+        public void run() {
+          if (!active || a.isDestroyed()) return;
+          if (!busy && !newer()) check(false);
+          handler.postDelayed(this, 300000);
+        }
+      };
+
+  void background() {
+    active = false;
+    handler.removeCallbacks(poll);
+  }
+
+  private void lock() {
+    if (!newer() || !active || a.isFinishing() || a.isDestroyed()) return;
+    if (gate == null) {
+      gate =
+          new android.app.AlertDialog.Builder(a)
+              .setTitle("需要更新账号 App")
+              .setCancelable(false)
+              .setMessage("正在准备更新")
+              .setPositiveButton("立即更新", null)
+              .setNeutralButton("GitHub", null)
+              .setNegativeButton("退出", (d, i) -> a.finishAndRemoveTask())
+              .create();
+      gate.setCanceledOnTouchOutside(false);
+    }
+    if (!gate.isShowing()) gate.show();
+    gate.setMessage(
+        "v"
+            + version()
+            + "  →  v"
+            + release.optString("version")
+            + "\n"
+            + release.optString("notes")
+            + "\n\n"
+            + status
+            + "。请安装新版后继续使用。");
+    android.widget.Button installButton = gate.getButton(-1);
+    installButton.setEnabled(!busy);
+    installButton.setOnClickListener(v -> install());
+    gate.getButton(-3)
+        .setOnClickListener(
+            v ->
+                a.external(
+                    "https://github.com/"
+                        + REPO
+                        + "/releases/tag/account-android-v"
+                        + release.optString("version")));
+  }
 
   Updates(MainActivity a) {
     this.a = a;
@@ -41,14 +97,25 @@ final class Updates {
   }
 
   void foreground() {
+    active = true;
+    handler.removeCallbacks(poll);
+    handler.postDelayed(poll, 300000);
+    if (release == null) {
+      try {
+        release = new JSONObject(prefs.getString("required", "{}"));
+      } catch (Exception ignored) {
+      }
+    }
+    lock();
     if (awaitingPermission) {
       awaitingPermission = false;
       if (permitted()) install();
       else a.toast("未开启安装权限，可稍后从版本更新页安装。");
       return;
     }
-    long elapsed = System.currentTimeMillis() - prefs.getLong("last", 0);
-    if (prefs.getBoolean("auto", true) && (elapsed < 0 || elapsed >= 21600000L)) check(false);
+    if (!busy
+        && (lastStarted == 0 || android.os.SystemClock.elapsedRealtime() - lastStarted > 30000))
+      check(false);
   }
 
   private boolean newer() {
@@ -85,21 +152,15 @@ final class Updates {
       a.add(a.body, p, 12);
     }
     a.section("更新偏好");
-    CheckBox auto = a.check("自动检查新版", prefs.getBoolean("auto", true));
     CheckBox download = a.check("非计费网络自动下载", prefs.getBoolean("download", true));
-    download.setEnabled(auto.isChecked());
-    auto.setOnCheckedChangeListener(
-        (v, on) -> {
-          prefs.edit().putBoolean("auto", on).apply();
-          download.setEnabled(on);
-        });
     download.setOnCheckedChangeListener((v, on) -> prefs.edit().putBoolean("download", on).apply());
-    a.hint("打开应用或返回前台时，每 6 小时检查一次 GitHub。安装前会校验包名、版本、文件摘要和签名。安装由你确认。");
+    a.hint("启动、返回前台及使用期间自动检查 GitHub。发现新版本后需更新才能继续使用。安装前校验包名、版本、摘要和签名。");
     a.link("在 GitHub 查看发布记录", () -> a.external("https://github.com/" + REPO + "/releases"));
   }
 
   private void redraw() {
     if (showing()) page();
+    lock();
   }
 
   private byte[] read(String relative, int max) throws Exception {
@@ -184,6 +245,7 @@ final class Updates {
   private void check(boolean manual) {
     if (busy) return;
     busy = true;
+    lastStarted = android.os.SystemClock.elapsedRealtime();
     status = "正在检查 GitHub…";
     redraw();
     io.execute(
@@ -192,28 +254,35 @@ final class Updates {
             JSONObject found = latest();
             boolean available = found.getInt("code") > current.versionCode;
             if (!available) UpdateFile.apk(a).delete();
-            prefs.edit().putLong("last", System.currentTimeMillis()).apply();
+            prefs
+                .edit()
+                .putLong("last", System.currentTimeMillis())
+                .putString("required", available ? found.toString() : "{}")
+                .apply();
             boolean preload =
                 available
-                    && prefs.getBoolean("auto", true)
                     && prefs.getBoolean("download", true)
                     && !a.getSystemService(ConnectivityManager.class).isActiveNetworkMetered();
-            if (preload) prepare(found);
             a.runOnUiThread(
                 () -> {
                   if (a.isDestroyed()) return;
                   release = found;
-                  busy = false;
-                  status = !available ? "已是最新版本" : preload ? "安装包已就绪" : "有可用更新";
-                  boolean visible = showing();
+                  busy = preload;
+                  status = !available ? "已是最新版本" : preload ? "正在下载新版" : "有可用更新";
+                  if (!available && gate != null) gate.dismiss();
                   redraw();
-                  if (!visible && available && a.hasWindowFocus() && !a.writing) {
-                    a.confirm(
-                        "发现新版本 " + found.optString("version"),
-                        status + "，前往更新页查看？",
-                        () -> a.go(this::page));
-                  }
                 });
+            if (preload) {
+              prepare(found);
+              a.runOnUiThread(
+                  () -> {
+                    if (!a.isDestroyed()) {
+                      busy = false;
+                      status = "安装包已就绪";
+                      redraw();
+                    }
+                  });
+            }
           } catch (Exception e) {
             failed(e, manual);
           }
@@ -251,7 +320,7 @@ final class Updates {
                   busy = false;
                   status = "安装包已就绪";
                   redraw();
-                  if (!showing() || !a.hasWindowFocus()) return;
+                  if (!active || !newer()) return;
                   if (!permitted()) {
                     a.confirm(
                         "允许应用更新",

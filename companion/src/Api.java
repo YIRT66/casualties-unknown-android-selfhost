@@ -126,7 +126,7 @@ final class Api {
       h.setInstanceFollowRedirects(false);
       h.setUseCaches(false);
       h.setConnectTimeout(12000);
-      h.setReadTimeout(25000);
+      h.setReadTimeout(path.equals("/zhumo/chat") ? 95000 : 25000);
       h.setRequestMethod(method);
       h.setRequestProperty("Origin", HOST);
       h.setRequestProperty("User-Agent", "CUAccount/2.0 (Android)");

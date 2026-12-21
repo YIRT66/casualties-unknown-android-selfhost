@@ -142,7 +142,7 @@ abstract class Member extends Shell {
               j -> {
                 clearLocal();
                 user = j.optJSONObject("user");
-                reset(tab == 1 ? 1 : 2);
+                reset(tab == 1 || tab == 4 ? tab : 2);
                 if (user != null && user.optBoolean("qqBindingRequired")) go(this::qq);
                 else if (user != null && user.optBoolean("groupVerificationRequired"))
                   go(this::group);
@@ -346,7 +346,7 @@ abstract class Member extends Shell {
                   if (user.optBoolean("groupVerificationRequired")) toast("暂未通过，请稍后再试");
                   else {
                     toast("已通过入群验证");
-                    reset(tab == 1 ? 1 : 2);
+                    reset(tab == 1 || tab == 4 ? tab : 2);
                   }
                 }));
     primary(

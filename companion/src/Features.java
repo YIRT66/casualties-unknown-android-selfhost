@@ -15,6 +15,8 @@ final class Features {
   Features(MainActivity screen) {
     a = screen;
     a.page("搜索功能");
+    entries.put("朱墨聊天|AI 百科 维基 指令 图鉴", () -> a.reset(4));
+    entries.put("一键配置主服|游戏服务器 中继 UDP", () -> a.server(false));
     entries.put("游戏授权|登录 授权码 联机", () -> a.reset(1));
     if (a.user == null) {
       entries.put("登录账号|我的", () -> a.reset(2));
