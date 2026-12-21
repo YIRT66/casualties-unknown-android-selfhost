@@ -1,5 +1,9 @@
 # 未知伤亡 Android 自建联机版
 
+[独立账号 App 源码与使用说明](companion/) · [下载 Android 账号 App](https://github.com/YIRT66/casualties-unknown-android-selfhost/releases/download/account-android-v1.0.0/CU-Account-1.0.0.apk)
+
+## 游戏源码
+
 当前更新为 6.6.8（版本号 17）。主分支仅提交源码和翻译，安装包、签名密钥、运行数据留在本地。联机通过自己的 Universal API 网站和 Windows 主服完成，客户端只信任系统证书。保留原 Activity 类名以兼容旧包清单和游戏入口。
 
 ## 覆盖安装

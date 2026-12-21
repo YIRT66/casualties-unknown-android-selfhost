@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">未知傷亡アカウント</string>
+    <string name="home">ホーム</string>
+    <string name="account">マイページ</string>
+    <string name="auth">ゲーム認証</string>
+    <string name="more">その他</string>
+    <string name="reload">再読み込み</string>
+    <string name="security">セキュリティ</string>
+    <string name="apps">連携アプリ</string>
+    <string name="group">QQ グループ</string>
+    <string name="developer">開発者</string>
+    <string name="admin">管理画面</string>
+    <string name="profile">プロフィール</string>
+    <string name="settings">設定</string>
+    <string name="help">ガイド</string>
+    <string name="offline">接続を確認して再試行してください。</string>
+    <string name="retry">再試行</string>
+    <string name="unsupported">対応するアプリがありません</string>
+    <string name="external">ブラウザーで公式サイトを開く</string>
+    <string name="login">ログイン</string>
+    <string name="support">支援</string>
+</resources>
