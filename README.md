@@ -1,4 +1,4 @@
-# 未知伤亡账号 3.2.1 · Android 账号启动器
+# 未知伤亡账号 3.3.0 · Android 账号启动器
 
 点击顶部放大镜查找功能。支持固定标题栏、滑动导航指示器、资料草稿、授权码分组输入和管理列表筛选。草稿仅在当前应用会话中保留。
 Android 7.0 及以上。原生 Android 视图绘制界面，使用官网游戏素材、明暗配色和圆角卡片。账号操作通过 HTTPS 调用服务端 API。游戏文件下载与 QQ 好友链接由系统打开。
@@ -9,6 +9,10 @@ Android 7.0 及以上。原生 Android 视图绘制界面，使用官网游戏�
 - 第 28 版游戏选「使用账号 App 授权」，保持网络不变，3 分钟内切回 App 填写自己游戏显示的授权码，确认后 2 分钟内返回游戏。
 
 请勿在公开反馈中附上验证码、令牌或个人资料。
+
+## 3.3.0
+
+内置拾色画室、公开皮肤库、云端作品与本机草稿箱。首次使用原生模板需联网。支持导入 ZIP、PNG 和分层工程，导出后请解压并从游戏内选择皮肤目录。
 
 ## 3.2.1
 
@@ -24,7 +28,7 @@ Android 7.0 及以上。原生 Android 视图绘制界面，使用官网游戏�
 
 ## 3.0.0
 
-[官网下载](https://furuwu.xyz/app/) · [GitHub 备用下载](https://raw.githubusercontent.com/YIRT66/casualties-unknown-android-selfhost/account-v3-apk/CU-Account-3.2.1.apk)
+[官网下载](https://furuwu.xyz/app/) · [GitHub 备用下载](https://raw.githubusercontent.com/YIRT66/casualties-unknown-android-selfhost/account-v3-apk/CU-Account-3.3.0.apk)
 
 改用 furuwu.xyz 账号服务。加入三步引导、皮肤工坊入口、深浅色界面和导航动效。优先从官网获取更新，失败时使用专用 GitHub 分支。游戏仍可单独使用。
 
