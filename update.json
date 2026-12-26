@@ -1,9 +1,0 @@
-{
-  "package": "com.yirt66.cu.furuwu",
-  "version": "3.3.0",
-  "code": 15,
-  "commit": "088904a0be8885a74e5655b2db7ea7666a0f046f",
-  "sha256": "ca775dd0e212cf672e9537493a0cba1e9952319d2c433ef2bcd0ab8ffbbcd3ab",
-  "size": 1116194,
-  "notes": "新增内置皮肤画室、三种笔形和触屏调色盘。支持多份本机草稿、云端作品与 AI 对话绘制。可直接导入和导出手机版皮肤包。"
-}
