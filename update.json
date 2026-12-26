@@ -1,9 +1,0 @@
-{
-  "notes": "已切换至 furuwu.xyz。支持官网下载、GitHub 备用下载、三步引导及明暗主题。",
-  "version": "3.0.0",
-  "code": 11,
-  "package": "com.yirt66.cu.furuwu",
-  "commit": "3d55651f24a6c05e7cb312fd7034e8fb74dac1cc",
-  "size": 1046218,
-  "sha256": "5691ab5897c8c33f93164ffd9ddf669cec4af1a19291fd082f46e3976c622e80"
-}
