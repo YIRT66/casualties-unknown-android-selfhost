@@ -1,0 +1,9 @@
+{
+  "package": "com.yirt66.cu.furuwu",
+  "version": "3.3.1",
+  "code": 16,
+  "commit": "82097944b6331ea38f547b9d000cbeaa85efbe31",
+  "sha256": "c1d814e524db2e3e9a29a77d2a2a86d2af060ee4a0121c038a8586d7198af28e",
+  "size": 1115990,
+  "notes": "修复进入皮肤工坊时提示网页无法加载的问题。画室直接从安装包打开。保留原草稿位置，增加重试和网页版入口。"
+}
