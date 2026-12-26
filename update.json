@@ -1,0 +1,9 @@
+{
+  "package": "com.yirt66.cu.furuwu",
+  "version": "3.2.1",
+  "code": 14,
+  "commit": "e7b5b15d02254311313bd283cac1ae23f46b0f44",
+  "sha256": "05bd6a888d8420638854870a9243f0aa8ca25f3b9a675f83cddbaa280f6b32f7",
+  "size": 1058578,
+  "notes": "游戏 v30 恢复桌面独立启动。账号 App 改用系统启动入口。已安装 v29 的玩家请同时覆盖更新游戏。"
+}
