@@ -1,9 +1,0 @@
-{
-  "package": "com.yirt66.cu.furuwu",
-  "version": "3.1.0",
-  "code": 12,
-  "commit": "6b23aff0ab973d91d8b8b7271c303bba795cd4fc",
-  "sha256": "c1d0723f15f8bb11394ea49985ba47be6d310a2fe309f102a2b54316ed338c28",
-  "size": 1050311,
-  "notes": "新增「启动游戏」。请另行安装 v29，从账号 App 首页进入。保留 v28 和旧存档，无需卸载。"
-}
