@@ -1,0 +1,9 @@
+{
+  "package": "com.yirt66.cu.furuwu",
+  "version": "3.2.0",
+  "code": 13,
+  "commit": "453470f2ecae61cefd584577ef46e23ec95eb949",
+  "sha256": "df35c805562049dfde1031e7ff368f5015cdf94be7ae24144896ba8bfd838956",
+  "size": 1058577,
+  "notes": "全新更新中心，支持深浅色外观。实时显示下载进度与文件大小。校验失败时可重试或切换备用下载。"
+}
