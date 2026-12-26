@@ -1,4 +1,4 @@
-# 未知伤亡账号 3.2.0 · Android 账号启动器
+# 未知伤亡账号 3.2.1 · Android 账号启动器
 
 点击顶部放大镜查找功能。支持固定标题栏、滑动导航指示器、资料草稿、授权码分组输入和管理列表筛选。草稿仅在当前应用会话中保留。
 Android 7.0 及以上。原生 Android 视图绘制界面，使用官网游戏素材、明暗配色和圆角卡片。账号操作通过 HTTPS 调用服务端 API。游戏文件下载与 QQ 好友链接由系统打开。
@@ -10,6 +10,10 @@ Android 7.0 及以上。原生 Android 视图绘制界面，使用官网游戏�
 
 请勿在公开反馈中附上验证码、令牌或个人资料。
 
+## 3.2.1
+
+游戏 v30 可从桌面或账号 App 直接启动，支持其他渠道下载安装。请直接覆盖更新 v29。
+
 ## 3.2.0
 
 重做更新中心，提供实时下载进度、安装校验、深浅色外观和备用下载。系统安装确认仍由安卓负责。
@@ -20,7 +24,7 @@ Android 7.0 及以上。原生 Android 视图绘制界面，使用官网游戏�
 
 ## 3.0.0
 
-[官网下载](https://furuwu.xyz/app/) · [GitHub 备用下载](https://raw.githubusercontent.com/YIRT66/casualties-unknown-android-selfhost/account-v3-apk/CU-Account-3.2.0.apk)
+[官网下载](https://furuwu.xyz/app/) · [GitHub 备用下载](https://raw.githubusercontent.com/YIRT66/casualties-unknown-android-selfhost/account-v3-apk/CU-Account-3.2.1.apk)
 
 改用 furuwu.xyz 账号服务。加入三步引导、皮肤工坊入口、深浅色界面和导航动效。优先从官网获取更新，失败时使用专用 GitHub 分支。游戏仍可单独使用。
 
