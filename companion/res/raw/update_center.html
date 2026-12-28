@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>版本更新</title><style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--ink:#19191b;--sub:#6b6c72;--paper:#fff;--group:#f5f5f6;--line:#e5e5e7;--accent:#08795d;--pale:#e3f5ee;--rail:#e4e5e7;--glow:#bfc2c8;--icon:#fff}
+:root.dark{--ink:#f5f5f6;--sub:#aaaab0;--paper:#18181a;--group:#252528;--line:#343437;--accent:#79dbbc;--pale:#15392e;--rail:#444448;--glow:#626570;--icon:#fff;color-scheme:dark}
+html,body{margin:0;height:100%;background:transparent;color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+body{display:flex;justify-content:center;align-items:flex-end;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer;border:none;background:none;display:inline-flex;justify-content:center;align-items:center;gap:8px;padding:0;transition:transform .22s cubic-bezier(.2,.9,.3,1.5),background .22s}
+button:active{transform:scale(.96)}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button:disabled{cursor:default}
+[hidden]{display:none!important}svg{display:block;flex:none;width:21px;height:21px;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;fill:none}
+main{width:100%;max-width:490px;width:min(100%,490px);max-height:100%;background:var(--paper);display:flex;flex-direction:column;overflow:hidden;border-radius:30px 30px 0 0;animation:arrive .44s cubic-bezier(.2,.82,.22,1) both}
+header,.row,.between{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding:16px 20px 0;flex:none;font-size:16px;font-weight:600}
+header>span{width:36px}header{display:grid;grid-template-columns:36px 1fr 36px;text-align:center}header{min-height:54px}#close{width:36px;height:36px;border-radius:50%;background:var(--group)}#close svg{width:18px}
+article{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:0 23px 2px}article::-webkit-scrollbar{display:none}
+.hero{text-align:center;position:relative;padding:0 0 23px}
+.art{width:100%;height:144px;height:clamp(110px,20vh,186px);position:relative;display:grid;place-items:center;isolation:isolate}
+.wave{position:absolute;inset:0 -25px;width:calc(100% + 50px);height:100%;color:var(--glow);stroke-width:.72;z-index:-1;mask-image:linear-gradient(90deg,transparent,#000 19%,#000 81%,transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 19%,#000 81%,transparent)}
+.badge{width:80px;height:80px;width:clamp(70px,10.5vh,90px);height:clamp(70px,10.5vh,90px);aspect-ratio:1;display:grid;place-items:center;background:linear-gradient(145deg,#404044,#121214 62%,#242426);box-shadow:inset 0 2px 2px #ffffff3b,inset 0 -2px 2px #0005,0 14px 24px -9px #0005,0 0 0 6px var(--paper);border-radius:28%;color:white;animation:pop .62s cubic-bezier(.18,.85,.27,1.18) both}
+.dark .badge{background:linear-gradient(145deg,#fff,#d7d7dc);color:#151519}
+.badge svg{width:58%;height:58%;stroke-width:1.9}.badge .lift{animation:lift 2.8s ease-in-out infinite}
+h1{font-size:25px;font-size:clamp(23px,6.6vw,30px);letter-spacing:-.04em;line-height:1.3;margin:0 0 8px}
+p{margin:0;color:var(--sub);font-size:13px}.meta{font-variant-numeric:tabular-nums;display:flex;justify-content:center;align-items:center;gap:8px;color:var(--sub);font-size:14px}
+.meta svg{width:15px}.meta b{color:var(--ink);font-weight:600}.chip{line-height:22px;display:inline-flex;align-items:center;padding:0 8px;border-radius:20px;color:var(--accent);background:var(--pale);font-size:11px;font-weight:600}
+.group{border-radius:21px;background:var(--group);padding:18px;margin-bottom:12px}
+h2{font-size:15px;margin:0;font-weight:650}.entry{display:flex;align-items:flex-start;gap:12px;margin-top:15px;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.entry svg{margin-top:2px;width:19px;height:19px}.entry p{margin-top:3px}
+.row{padding:14px 3px}.row span{font-weight:550;font-size:14px}.row p{margin-top:2px;font-size:12px}
+#toggle{flex:none;width:48px;height:29px;background:var(--rail);padding:3px;border-radius:20px;justify-content:flex-start}
+#toggle:after{content:"";height:23px;width:23px;border-radius:50%;background:white;box-shadow:0 1px 4px #0003;transition:transform .29s cubic-bezier(.2,.86,.34,1.16)}
+#toggle[aria-checked=true]{background:#119674}#toggle[aria-checked=true]:after{transform:translateX(19px)}
+footer{padding:12px 23px 14px;flex:none;background:var(--paper)}
+#action{background:var(--ink);color:var(--paper);font-weight:600;border-radius:32px;min-height:52px;width:100%;font-size:16px;position:relative;overflow:hidden}
+#action:disabled{background:var(--group);color:var(--ink)}#action svg{width:19px}
+#action:disabled svg{animation:spin 1s linear infinite}
+#status{text-align:center;font-size:12px;margin-bottom:11px;line-height:1.55}#status.error{color:#d34e44}
+.links{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:6px}
+.links button{min-height:38px;font-size:13px;color:var(--sub)}.links i{height:12px;width:1px;background:var(--line)}
+#progress{margin:0 0 15px;font-size:13px;font-variant-numeric:tabular-nums}.track{height:6px;border-radius:8px;background:var(--rail);overflow:hidden;margin:9px 0 6px}.track div{background:var(--ink);height:100%;width:0;transition:width .2s;border-radius:8px}
+#source{font-size:12px;color:var(--sub)}#pct{font-weight:650}
+@keyframes arrive{from{transform:translateY(42px);opacity:0}}@keyframes pop{from{transform:scale(.75);opacity:0}}@keyframes lift{0%,100%{transform:translateY(1px)}50%{transform:translateY(-1.5px)}}@keyframes spin{to{transform:rotate(360deg)}}
+@media(min-width:540px){body{align-items:center;padding:16px}main{border-radius:30px}}
+@media(max-height:660px){.art{height:103px}.hero{padding-bottom:14px}header{padding-top:9px}.group{padding:14px}.entry{margin-top:10px}footer{padding-top:6px;padding-bottom:6px}}
+@media(max-height:490px){main{display:block;overflow:auto}article{overflow:visible}.art{height:78px}.badge{width:56px;height:56px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.reduce *{animation:none!important;transition:none!important}
+</style></head><body>
+<main><header><span></span>版本更新<button id="close" aria-label="关闭"></button></header>
+<article><div class="hero"><div class="art"><svg class="wave" id="wave" viewBox="0 0 390 160" preserveAspectRatio="none"></svg><div class="badge" id="mark"></div></div>
+<h1 id="heading" aria-live="polite">正在检查更新</h1><div class="meta" id="meta"></div></div>
+<section class="group" id="whats"><div class="between"><h2 id="whatsTitle">本次更新</h2><span id="size" class="chip"></span></div><div id="notes"></div></section>
+<div class="row" id="auto"><div><span>自动下载安装包</span><p>仅在非计费网络下下载，安装前需确认</p></div><button role="switch" aria-label="自动下载安装包" id="toggle"></button></div>
+</article>
+<footer><div id="progress" hidden><div class="between"><span id="bytes"></span><span id="pct"></span></div><div class="track" role="progressbar" aria-label="下载进度"><div id="fill"></div></div><div id="source"></div></div>
+<p id="status" role="status"></p><button id="action"></button>
+<div class="links"><button id="official">官网下载</button><i></i><button id="backup">GitHub 备用</button><i id="divider"></i><button id="leave">退出应用</button></div>
+</footer></main>
+<script>
+if(!Element.prototype.replaceChildren)Element.prototype.replaceChildren=function(){this.textContent=''};
+const $=id=>document.getElementById(id);
+const icons={up:'<path class="lift" d="M12 16V4m-6 6 6-6 6 6"/><path d="M5 20h14"/>',check:'<path d="m5 12 4.5 4.5L19 7"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',next:'<path d="M4 12h16m-6-6 6 6-6 6"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',refresh:'<path d="M20 11a8 8 0 1 0-2.3 6M20 4v7h-7"/>',spark:'<path d="M10 3c1.1 6.3 2.7 8 9 9-6.3 1-7.9 2.7-9 9-1-6.3-2.7-8-9-9 6.3-1 8-2.7 9-9ZM19 2v5m-2.5-2.5h5"/>',shield:'<path d="M12 2 4 5v6c0 5 4 8 8 11 4-3 8-6 8-11V5Z"/><path d="m8.5 12 2 2 5-5"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',alert:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4v.1"/>'};
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24">'+icons[k]+'</svg>';
+$('close').innerHTML=icon('close');
+for(let i=0;i<24;i++){let t=i/23;let p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d','M-10 '+(60+t*40)+' C70 '+(152-t*175)+' 118 '+(-12+t*175)+' 195 80 S315 '+(180-t*202)+' 400 '+(65+t*35));$('wave').appendChild(p)}
+let previous='';
+function render(s){
+ document.documentElement.classList.toggle('dark',s.dark);document.documentElement.classList.toggle('reduce',s.reduce);
+ const needed=s.required,ok=!needed&&!s.error&&!s.busy,down=s.busy&&s.total>0&&s.got>=0;
+ $('close').hidden=needed;$('leave').hidden=$('divider').hidden=!needed;$('auto').hidden=needed;
+ $('toggle').setAttribute('aria-checked',String(s.auto));
+ $('heading').textContent=s.permission?'允许安装更新':s.error?(needed?'更新未完成':'检查失败'):s.ready?'可以安装了':down?'正在下载更新':s.busy?(needed?'正在准备更新':'正在检查更新'):needed?'发现新版本':s.checked?'已是最新版本':'检查新版本';
+ let mark=s.error?'alert':s.ready||(ok&&s.checked)?'check':'up';
+ if(previous!==mark){$('mark').innerHTML=icon(mark);previous=mark}
+ $('meta').replaceChildren();$('meta').append('账号 App  '+s.current);
+ if(needed){$('meta').insertAdjacentHTML('beforeend',icon('next'));let n=document.createElement('b');n.textContent=s.version;$('meta').append(n)}
+ $('size').textContent=needed?(s.size/1048576).toFixed(2)+' MB':'当前版本';
+ $('whatsTitle').textContent=needed?'新版本内容':'本版亮点';
+ let notes=needed?s.notes.split(/[。\n]+/).map(x=>x.trim()).filter(Boolean):['内置皮肤画室，支持图层与 AI 对话绘制','新增本机草稿箱、公开皮肤库与云端作品','直接导出安卓皮肤包、PNG 和分层工程'];
+ if(!notes.length)notes=['改进应用稳定性和使用体验'];
+ if($('notes').dataset.version!==s.version+needed){$('notes').dataset.version=s.version+needed;$('notes').replaceChildren();notes.forEach((n,i)=>{const row=document.createElement('div');row.className='entry';row.innerHTML=icon(['spark','download','shield'][i%3]);const txt=document.createElement('div');txt.textContent=n;row.append(txt);$('notes').append(row)})}
+ $('progress').hidden=!down;
+ if(down){const percent=Math.min(100,Math.floor(s.got*100/s.total));$('fill').style.width=percent+'%';$('fill').parentNode.setAttribute('aria-valuenow',percent);$('pct').textContent=percent+'%';$('bytes').textContent=(s.got/1048576).toFixed(2)+' / '+(s.total/1048576).toFixed(2)+' MB';$('source').textContent=s.origin+'下载'}
+ $('status').textContent=s.permission?'请在系统设置中允许安装，返回后将继续更新':s.error?s.status:s.ready?'已通过完整性和签名校验':s.busy?(down?'':s.status):needed?'安装新版本后即可继续使用':s.checked?'上次检查  '+s.checked:'优先从官网下载，连接失败时自动尝试 GitHub';
+ $('status').hidden=!$('status').textContent;$('status').className=s.error?'error':'';
+ const cta=s.busy?(down?'正在下载':'请稍候'):s.permission?'打开系统设置':s.error?'重新尝试':s.ready?'立即安装':needed?'下载并安装':'检查更新';
+ const action=$('action');action.disabled=s.busy;
+ if(action.textContent!==cta){action.innerHTML=icon(s.busy?'refresh':s.ready?'check':needed?'download':'refresh');action.append(cta)}
+}
+for(const id of ['close','toggle','action','official','backup','leave'])$(id).onclick=()=>location.href='cuupdate://local/'+id;
+</script></body></html>

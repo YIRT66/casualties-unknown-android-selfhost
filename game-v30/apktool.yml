@@ -1,0 +1,20 @@
+version: 2.12.1
+apkFileName: mini.apk
+usesFramework:
+  ids:
+  - 1
+sdkInfo:
+  minSdkVersion: 24
+  targetSdkVersion: 36
+packageInfo:
+  forcedPackageId: 127
+versionInfo:
+  versionCode: 30
+  versionName: 6.7.2
+doNotCompress:
+- arsc
+- png
+- AndroidManifest.xml
+- res/mipmap-anydpi-v26/app_icon.xml
+- res/mipmap-anydpi-v26/app_icon_round.xml
+- res/xml/cu_partner_network.xml

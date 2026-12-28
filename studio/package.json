@@ -1,0 +1,13 @@
+{
+  "name": "cu-account-studio",
+  "version": "3.3.1",
+  "private": true,
+  "scripts": {
+    "build": "python -X utf8 phone.py"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4",
+    "lucide": "1.96.0"
+  }
+}

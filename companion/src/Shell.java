@@ -1,6 +1,6 @@
-package com.yirt66.cu.account;
+package com.yirt66.cu.furuwu;
 
-import static com.yirt66.cu.account.Api.json;
+import static com.yirt66.cu.furuwu.Api.json;
 
 import android.app.*;
 import android.content.*;
@@ -99,16 +99,21 @@ abstract class Shell extends Activity {
   LinearLayout content;
 
   void palette() {
-    light = getPreferences(0).getBoolean("light", false);
-    BG = light ? 0xfff5f5fa : 0xff101018;
-    WHITE = light ? 0xff1b1921 : 0xfff7f6fa;
-    PANEL = light ? 0xffffffff : 0xff1d1d29;
-    MUTED = light ? 0xff686373 : 0xffb1acbf;
-    LILAC = light ? 0xff6045c7 : 0xffc6b4ff;
-    MINT = light ? 0xff6741ac : 0xffdac9ff;
-    RED = light ? 0xffad2945 : 0xffffa9af;
-    edge = light ? 0x11271f3f : 0x13ffffff;
-    soft = light ? 0xffefedf6 : 0xff2b2836;
+    boolean daytime = (getResources().getConfiguration().uiMode & 48) != 32;
+    light = getPreferences(0).getBoolean("light", daytime);
+    BG = light ? 0xfff5f5f7 : 0xff101011;
+    WHITE = light ? 0xff171719 : 0xfff5f5f5;
+    PANEL = light ? 0xffffffff : 0xff1d1d1f;
+    MUTED = light ? 0xff636367 : 0xffababaf;
+    LILAC = light ? 0xff101011 : 0xfff8f8f8;
+    MINT = light ? 0xff006b55 : 0xff74dfbd;
+    RED = light ? 0xffb42332 : 0xffff9da4;
+    edge = light ? 0x16000000 : 0x1cffffff;
+    soft = light ? 0xffebebed : 0xff303032;
+    getWindow().setStatusBarColor(BG);
+    getWindow().setNavigationBarColor(Build.VERSION.SDK_INT < 26 ? Color.BLACK : BG);
+    getWindow().getDecorView().setSystemUiVisibility(light ?
+        View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | (Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0) : 0);
   }
 
   static final int FULL = -1, FIT = -2;
@@ -180,10 +185,7 @@ abstract class Shell extends Activity {
 
   private void paintShell() {
     bar.setBackground(shape(PANEL, 26));
-    frame.setBackground(
-        new GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[] {light ? 0xffe9e5ff : 0xff252038, BG, BG, BG}));
+    frame.setBackgroundColor(BG);
   }
 
   void switchPalette() {
@@ -283,13 +285,13 @@ abstract class Shell extends Activity {
   }
 
   TextView button(String s, int color, Runnable r) {
-    TextView v = label(s, 15, color == LILAC ? (light ? Color.WHITE : 0xff201235) : color, true);
+    TextView v = label(s, 15, color == LILAC ? (light ? Color.WHITE : 0xff141414) : color, true);
     v.setGravity(Gravity.CENTER);
     v.setMinHeight(dp(49));
     v.setBackground(
         new RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x387b69eb),
-            shape(color == LILAC ? LILAC : soft, 16),
+            android.content.res.ColorStateList.valueOf(0x25888888),
+            shape(color == LILAC ? LILAC : soft, 25),
             null));
     Motion.press(v);
     v.setOnClickListener(x -> r.run());
@@ -342,33 +344,7 @@ abstract class Shell extends Activity {
   }
 
   int tint(String title) {
-    int[] colors =
-        light
-            ? new int[] {
-              0xff2864bd,
-              0xff087b72,
-              0xffac6615,
-              0xff2870c3,
-              0xff6840c4,
-              0xff9953ad,
-              0xffb15b24,
-              0xff4166b7,
-              0xff10786b,
-              0xffc04671
-            }
-            : new int[] {
-              0xff91c2ff,
-              0xff72dfce,
-              0xffffc780,
-              0xff92caff,
-              0xffc6afff,
-              0xffe1aaff,
-              0xffffb482,
-              0xffa6beff,
-              0xff77ddce,
-              0xffff98b9
-            };
-    return colors[Design.index(title)];
+    return title.contains("安全") || title.contains("验证") ? MINT : WHITE;
   }
 
   void shortcuts(String[] names, Runnable... taps) {
@@ -451,7 +427,7 @@ abstract class Shell extends Activity {
     e.setText(initial);
     e.setContentDescription(name);
     e.setHintTextColor(MUTED);
-    GradientDrawable input = shape(light ? 0xdfffffff : 0xff27252e, 12);
+    GradientDrawable input = shape(light ? 0xdfffffff : 0xff272729, 12);
     input.setStroke(dp(1), light ? 0x33271f3f : 0x3bffffff);
     e.setBackground(input);
     e.setOnFocusChangeListener(
@@ -684,10 +660,10 @@ abstract class Shell extends Activity {
     else super.onBackPressed();
   }
 
-  private int direction, cards, previousTab = -1;
+  int direction, cards, previousTab = -1;
 
   private void revealCard(View v) {
-    if (cards < 8) Motion.enter(v, 0, dp(12), 24 * cards++);
+    if (cards < 8) Motion.enter(v, 0, dp(7), 16 * cards++);
   }
 
   void page(String title) {
@@ -775,7 +751,7 @@ abstract class Shell extends Activity {
         body.setTranslationY(dp(10));
         body.animate().translationY(0f).setDuration(200).start();
       }
-    } else Motion.enter(body, direction * dp(30), direction == 0 ? dp(12) : 0, 0);
+    } else Motion.enter(body, direction * dp(42), direction == 0 ? dp(8) : 0, 0);
     direction = 0;
     bar.removeAllViews();
     int[] icons = {
@@ -852,7 +828,7 @@ abstract class Shell extends Activity {
     bar = new Dock(this);
     bar.setPadding(dp(6), dp(5), dp(6), dp(5));
     bar.setBackground(shape(PANEL, 26));
-    bar.setElevation(dp(7));
+    bar.setElevation(dp(3));
     LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(FULL, FIT);
     bp.setMargins(dp(12), dp(5), dp(12), dp(10));
     layout.addView(bar, bp);
@@ -863,7 +839,7 @@ abstract class Shell extends Activity {
     backdrop = new ImageView(this);
     backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
     backdrop.setImageResource(R.drawable.hero);
-    backdrop.setColorFilter(0x64100b1d, PorterDuff.Mode.SRC_ATOP);
+    backdrop.setColorFilter(0x88101010, PorterDuff.Mode.SRC_ATOP);
     frame.addView(backdrop, FULL, FULL);
     frame.addView(layout, FULL, FULL);
     setContentView(frame);

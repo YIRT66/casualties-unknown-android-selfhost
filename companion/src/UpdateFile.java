@@ -1,4 +1,4 @@
-package com.yirt66.cu.account;
+package com.yirt66.cu.furuwu;
 
 import android.content.*;
 import android.database.*;
@@ -9,7 +9,7 @@ import java.io.*;
 import java.util.*;
 
 public final class UpdateFile extends ContentProvider {
-  static final Uri URI = Uri.parse("content://com.yirt66.cu.account.updates/account.apk");
+  static final Uri URI = Uri.parse("content://com.yirt66.cu.furuwu.updates/account.apk");
   static final String TYPE = "application/vnd.android.package-archive";
 
   static File apk(Context context) {

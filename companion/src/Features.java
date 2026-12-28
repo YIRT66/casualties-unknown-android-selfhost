@@ -1,4 +1,4 @@
-package com.yirt66.cu.account;
+package com.yirt66.cu.furuwu;
 
 import android.text.*;
 import android.view.*;
@@ -36,8 +36,14 @@ final class Features {
     }
     entries.put("入群验证|小狗神秘小屋 群号 官方群", () -> a.go(a::group));
     entries.put("联机指南|游戏帮助", () -> a.go(a::guide));
-    entries.put("游戏下载|安卓 Android APK", () -> a.external(Api.HOST + "/downloads/android"));
-    entries.put("版本更新|自动下载 GitHub APK 升级", () -> a.go(a::updatePage));
+    entries.put("新手引导|初次使用 新版", () -> a.go(() -> a.tour(0)));
+    entries.put("皮肤工坊|绘画 模板 AI 画皮肤", () -> a.studio("edit"));
+    entries.put("公开皮肤库|社区 皮肤下载", () -> a.studio("gallery"));
+    entries.put("本机草稿箱|绘画 副本 备份", () -> a.studio("drafts"));
+    entries.put("我的画作|作品 云端 历史版本", () -> a.studio("mine"));
+    entries.put("启动游戏|运行 联机 v30", () -> new GameSetup(a).enter(false));
+    entries.put("游戏下载|安卓 Android APK", () -> a.go(a::downloads));
+    entries.put("版本更新|自动下载 GitHub APK 升级", a::updatePage);
     entries.put("帮助与常见问题|指引 教程", () -> a.go(a::help));
     if (a.user != null) entries.put("账号检查|安全建议 验证状态", () -> a.go(a::health));
     if (a.admin()) {

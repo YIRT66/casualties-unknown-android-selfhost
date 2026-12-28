@@ -1,0 +1,61 @@
+header #leave{padding:6px;min-width:35px}
+#recent{display:flex;gap:7px;margin:8px 0}
+#recent button{width:26px;height:26px;min-height:26px;box-shadow:inset 0 0 0 1px #0002;border-radius:50%}
+.draftRow{display:flex;align-items:center;border-bottom:1px solid #eee;gap:6px}
+#body .draftRow button{width:auto;min-width:0}
+#body .draftRow .openCopy{flex:1;text-align:left;justify-content:flex-start}
+.openCopy img{width:50px;height:56px;image-rendering:pixelated;object-fit:contain}
+.openCopy span{overflow:hidden;text-overflow:ellipsis}
+.openCopy small{display:block;font-size:11px}
+#zen{position:absolute;right:10px;top:10px;background:white;box-shadow:0 1px 6px #0001;border:1px solid #0001;z-index:2}
+#zen svg{width:16px}
+body.focus header,body.focus .bar,body.focus .parts,body.focus #mobileIntro,body.focus #coord{display:none}
+body.focus .workspace{height:calc(100dvh - 52px);min-height:0}
+body.focus .center{grid-template-rows:44px minmax(0,1fr)}
+body.focus #zen{background:#202124;color:white}
+#tools{overflow-y:auto;overscroll-behavior:contain}
+#tools button{flex-shrink:0}
+@media(max-width:850px){
+header{height:46px;padding:0 6px}
+nav button{padding:6px 7px}
+.right button{max-width:67px;text-overflow:ellipsis;display:block;overflow:hidden}
+.bar{height:48px}
+.bar #menu{display:none}
+.workspace{height:calc(100dvh - 146px);min-height:0;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 48px}
+.center{grid-row:1;grid-column:1;grid-template-rows:43px minmax(0,1fr) 117px;min-height:0}
+#tools{grid-row:2;grid-column:1;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;overflow:auto;gap:4px;border:0;border-top:1px solid var(--line);padding:4px 8px;scrollbar-width:none}
+#tools hr{width:1px;height:22px;border:0;background:#ddd;flex-shrink:0;margin:0 3px}
+#tools button{width:40px;height:38px;border-radius:12px}
+#tools #ink{order:-1;position:sticky;left:0;border-radius:50%;box-shadow:0 0 0 4px white,0 0 0 5px #0002;min-height:26px;height:26px;width:26px;margin:0 9px 0 5px;z-index:2}
+.mobile{height:52px;padding:0 3px;justify-content:space-evenly}
+.mobile button{padding:7px 5px;font-size:13px;min-height:42px}
+#quickMobile svg,#draft svg,#mobileIntro svg{display:none}
+.mobile #quickMobile{color:#087c60}
+#stage{background:#f2f3f5}
+#stage #mobileIntro{font-size:11px;right:46px}
+#keys{right:5px}
+#stage .canvasInfo{pointer-events:none}
+#stage .canvasInfo,#stage #mobileIntro,#keys{background:#ffffffeb;border-radius:10px}
+.inspect.open{overflow:auto;max-height:94%;bottom:0;z-index:5}
+.inspect.open section{padding:14px 18px}
+#mobileNew{min-width:33px}
+#mobileNew svg{width:18px}
+.bar #name{min-width:48px;max-width:27vw}
+#body button{min-height:42px}
+dialog{border-radius:22px;max-width:calc(100vw - 20px)}
+@media(max-height:620px){.center{grid-template-rows:42px minmax(0,1fr) 88px}#strip button{min-height:45px;padding:2px}#strip canvas{height:22px}#coord,#mobileIntro{display:none}}
+@media(max-height:480px){.parts,header,.bar{display:none}.workspace{height:calc(100dvh - 52px)}.center{grid-template-rows:40px minmax(0,1fr)}}
+@media(max-width:365px){.right button{max-width:48px}nav button{font-size:12px;padding:6px 5px}.mobile button{font-size:12px}.bar #name{max-width:22vw}}
+}
+.brushes,.sampleLine{display:flex;align-items:center;gap:10px}
+#body .brushes button{flex:1;justify-content:center}
+#body #example{width:100%;height:auto;background:#f1f2f4;border-radius:12px;image-rendering:pixelated}
+#body #brushRange,#body #hue{width:100%;padding:0;accent-color:#222}
+#tone{height:190px;position:relative;background-image:linear-gradient(transparent,#000),linear-gradient(90deg,white,transparent);border-radius:14px;touch-action:none;margin:8px}
+#tone i{display:block;width:20px;height:20px;border:3px solid white;box-shadow:0 0 0 1px #0005;border-radius:50%;position:absolute;transform:translate(-50%,-50%);pointer-events:none}
+#body #hue{appearance:none;background:linear-gradient(90deg,red,#ff0,#0f0,cyan,blue,#f0f,red);height:16px;min-height:16px;margin:16px 0}
+#hue::-webkit-slider-thumb{appearance:none;width:22px;height:22px;border-radius:50%;border:4px solid white;box-shadow:0 1px 6px #0005}
+.sampleLine span,.sampleLine b{flex:1;height:38px;border-radius:10px;border:1px solid #0001}
+@media(max-width:365px){#mobileNew{display:inline-flex}.bar #name{max-width:20vw}}
+@media(max-width:390px){.options #minus,.options #plus{display:none}}
+@media(min-width:851px){#draft{display:none}body.focus .workspace{height:100dvh}}

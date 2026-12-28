@@ -17,3 +17,9 @@ pb_data/
 *.pk8
 *.zip
 bin/
+/studio/node_modules/
+/studio/phone-entry.js
+/game-v30/decoded/
+/game-v30/frames/
+*.dpapi
+*.pem

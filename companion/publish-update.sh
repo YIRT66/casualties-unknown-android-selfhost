@@ -6,7 +6,7 @@ version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xm
 code=$(sed -n 's/.*android:versionCode="\([0-9]*\)".*/\1/p' AndroidManifest.xml)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$code" =~ ^[0-9]+$ ]]
 name="CU-Account-$version.apk"
-git fetch origin refs/heads/account-apk
+git fetch origin refs/heads/account-v3-apk
 parent=$(git rev-parse FETCH_HEAD)
 if git cat-file -e "$parent:update.json" 2>/dev/null; then
   git show "$parent:update.json" | python3 -c 'import sys,json
@@ -23,11 +23,11 @@ meta=$(python3 - "bin/$name" "$version" "$code" "$asset" "${1:-}" <<'PY' | git h
 import hashlib,json,sys,pathlib
 _,path,version,code,commit,notes=sys.argv
 data=pathlib.Path(path).read_bytes()
-print(json.dumps(dict(package="com.yirt66.cu.account",version=version,code=int(code),
+print(json.dumps(dict(package="com.yirt66.cu.furuwu",version=version,code=int(code),
     commit=commit,sha256=hashlib.sha256(data).hexdigest(),size=len(data),notes=notes),ensure_ascii=False,indent=2))
 PY
 )
 index=$({ files; printf '100644 blob %s\tupdate.json\n' "$meta"; } | git mktree)
 release=$(git commit-tree "$index" -p "$asset" -m "Publish account feed $version")
-git push origin "$release:refs/heads/account-apk"
+git push origin "$release:refs/heads/account-v3-apk"
 echo "https://raw.githubusercontent.com/YIRT66/casualties-unknown-android-selfhost/$asset/$name"

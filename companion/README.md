@@ -1,14 +1,40 @@
-# 未知伤亡账号 2.5.1 · Android 原生预览版
+# 未知伤亡账号 3.3.1 · Android 账号启动器
 
 点击顶部放大镜查找功能。支持固定标题栏、滑动导航指示器、资料草稿、授权码分组输入和管理列表筛选。草稿仅在当前应用会话中保留。
 Android 7.0 及以上。原生 Android 视图绘制界面，使用官网游戏素材、明暗配色和圆角卡片。账号操作通过 HTTPS 调用服务端 API。游戏文件下载与 QQ 好友链接由系统打开。
 
-- 可覆盖安装 1.0.0，首次升级后需要重新登录。原生界面目前使用简体中文。
+- 新版使用独立包名与签名，可和旧版共存。原账号请重新登录。原生界面目前使用简体中文。
 - 首页提供游戏下载、联机指南和官方群验证。「我的」提供资料、账号安全、验证器、设备与会话、QQ 绑定、授权应用和设置。
 - 管理员可在「我的」或「更多」进入后台。权限以服务端核验为准。
 - 第 28 版游戏选「使用账号 App 授权」，保持网络不变，3 分钟内切回 App 填写自己游戏显示的授权码，确认后 2 分钟内返回游戏。
 
 请勿在公开反馈中附上验证码、令牌或个人资料。
+
+## 3.3.1
+
+修复部分设备打开皮肤画室时出现网页无法加载的问题。画室直接读取 APK 内的单页资源。
+
+## 3.3.0
+
+内置拾色画室、公开皮肤库、云端作品与本机草稿箱。首次使用原生模板需联网。支持导入 ZIP、PNG 和分层工程，导出后请解压并从游戏内选择皮肤目录。
+
+## 3.2.1
+
+游戏 v30 可从桌面或账号 App 直接启动，支持其他渠道下载安装。请直接覆盖更新 v29。
+
+## 3.2.0
+
+重做更新中心，提供实时下载进度、安装校验、深浅色外观和备用下载。系统安装确认仍由安卓负责。
+
+## 3.1.0
+
+首页可直接启动 v29 游戏或打开主服设置。游戏使用独立包名，安装后从本应用启动。v28 的旧存档保留在原应用，请勿卸载旧版。
+
+## 3.0.0
+
+[官网下载](https://furuwu.xyz/app/) · [GitHub 备用下载](https://raw.githubusercontent.com/YIRT66/casualties-unknown-android-selfhost/account-v3-apk/CU-Account-3.3.1.apk)
+
+改用 furuwu.xyz 账号服务。加入三步引导、皮肤工坊入口、深浅色界面和导航动效。优先从官网获取更新，失败时使用专用 GitHub 分支。游戏仍可单独使用。
 
 ## 2.5.1
 
@@ -25,7 +51,7 @@ Android 7.0 及以上。原生 Android 视图绘制界面，使用官网游戏�
 
 ## 构建
 
-包名为 `com.yirt66.cu.account`。使用 JDK 21、Android SDK Platform 35、Build Tools 35.0.0、Bash、curl 和 zip。在本目录设置 ANDROID_HOME、CU_KEYSTORE（私有签名库路径）和 CU_STORE_PASS（密钥与库使用同一密码），密钥别名为 cu-account。执行 `bash build.sh`，已签名的 APK 位于 bin/。构建时下载 [ZXing Core 3.5.3](https://github.com/zxing/zxing) 用于生成验证器二维码，使用 Apache License 2.0。签名材料请勿提交。
+包名为 `com.yirt66.cu.furuwu`。使用 JDK 21、Android SDK Platform 35、Build Tools 35.0.0、Bash、curl 和 zip。在本目录设置 ANDROID_HOME、CU_KEYSTORE（私有签名库路径）和 CU_STORE_PASS（密钥与库使用同一密码），密钥别名为 cu-account。执行 `bash build.sh`，已签名的 APK 位于 bin/。构建时下载 [ZXing Core 3.5.3](https://github.com/zxing/zxing) 用于生成验证器二维码，使用 Apache License 2.0。签名材料请勿提交。
 
 ## 2.3.0
 
@@ -39,4 +65,4 @@ Android 7.0 及以上。原生 Android 视图绘制界面，使用官网游戏�
 - 首页一键配置主服。读取已安装联机版内置的 HTTPS 地址和 UDP 中继，复制 HTTPS 地址并打开游戏自身的「主服设置」。现有第 28 版需用户在游戏中核对并保存，若地址错误，请粘贴，UDP 留空可恢复游戏默认值。其他包名请手动设置。
 - 登录后点底栏「朱墨」。支持 /帮助、/维基 绷带、/指令 spawn、/百科 月球、/搜索 和 /主服。控制台指令仅供查阅。当前 App 内存最多保留 60 条消息，请求附上最近 10 条作为上下文。消息会交由服务端和所配置的 AI 服务处理，不读取 QQ 聊天。点击清空或退出账号可清掉内存中的对话。
 - 图鉴来自项目 translations/WikiChinese-v2.0.json（[维基中文制作组](https://github.com/dodo23333/cu-chinese-wiki-translations)）。指令语法与中文整理参考 [Casualties: Unknown Wiki 的 Console 条目](https://casualtiesunknown.miraheze.org/wiki/Console?oldid=18705)，来源为该站贡献者，改编部分沿用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。
-- 本版起，应用启动时、回到前台和前台每 5 分钟自动检查 account-apk 分支。发现更高版本后需安装新版才能继续，可选择退出。非计费网络默认预下载，Android 安装仍需用户授权。旧版 2.3.0 不会被远程改写为强制更新。
+- 本版起，应用启动时、回到前台和前台每 5 分钟优先检查官网，失败时检查 account-v3-apk 分支。发现更高版本后需安装新版才能继续，可选择退出。非计费网络默认预下载，Android 安装仍需用户授权。旧版 2.3.0 不会被远程改写为强制更新。

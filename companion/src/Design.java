@@ -1,4 +1,4 @@
-package com.yirt66.cu.account;
+package com.yirt66.cu.furuwu;
 
 import android.graphics.*;
 import android.graphics.drawable.*;

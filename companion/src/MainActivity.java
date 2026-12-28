@@ -1,6 +1,6 @@
-package com.yirt66.cu.account;
+package com.yirt66.cu.furuwu;
 
-import static com.yirt66.cu.account.Api.json;
+import static com.yirt66.cu.furuwu.Api.json;
 
 import android.graphics.drawable.*;
 import android.view.*;
@@ -9,12 +9,22 @@ import org.json.*;
 
 public final class MainActivity extends Admin {
   Updates updates;
+  TextView launchButton;
   final Chat chat = new Chat(this);
 
   @Override
   void clearLocal() {
     super.clearLocal();
     chat.clear();
+  }
+
+  void studio(String mode) {
+    startActivityForResult(new android.content.Intent(this, StudioActivity.class).putExtra("mode", mode), 330);
+  }
+
+  @Override protected void onActivityResult(int request, int result, android.content.Intent data) {
+    super.onActivityResult(request, result, data);
+    if (request == 330 && result == RESULT_OK) go(() -> login(false));
   }
 
   void server(boolean launch) {
@@ -31,12 +41,15 @@ public final class MainActivity extends Admin {
   public void onCreate(android.os.Bundle state) {
     updates = new Updates(this);
     super.onCreate(state);
+    if (!getPreferences(0).getBoolean("tour3", false)) go(() -> tour(0));
   }
 
   @Override
   protected void onResume() {
     super.onResume();
     updates.foreground();
+    if (launchButton != null && launchButton.isAttachedToWindow())
+      launchButton.setText(new GameSetup(this).buttonText());
   }
 
   @Override
@@ -45,8 +58,64 @@ public final class MainActivity extends Admin {
     super.onPause();
   }
 
+  @Override protected void onDestroy() {
+    if (updates != null) updates.destroy();
+    super.onDestroy();
+  }
+
   void updatePage() {
     updates.page();
+  }
+
+  void tour(int step) {
+    page("初次使用");
+    String[] heads = {"先登录原来的账号", "下载游戏，连接主服", "回到这里完成授权"};
+    String[] details = {
+      "账号服务已迁至 furuwu.xyz。原账号可以继续使用，新版需要重新登录。首次使用可在「我的」注册，再按提示完成邮箱和入群验证。",
+      "安装游戏 v30 后，可从桌面图标或本应用首页启动。支持从其他渠道下载安装。",
+      "在游戏里选「使用账号 App 授权」。保持网络不变，3 分钟内把自己游戏显示的 12 位码填到「授权」，确认后 2 分钟内切回游戏。"
+    };
+    LinearLayout dots = box(true);
+    for (int i=0;i<3;i++) {
+      View dot = new View(this);
+      dot.setBackground(shape(i==step ? LILAC : edge, 4));
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(i==step ? dp(32) : dp(9),dp(6));
+      lp.setMarginEnd(dp(5)); dots.addView(dot,lp);
+    }
+    add(body,dots,24);
+    LinearLayout panel = card();
+    ImageView mark = new ImageView(this);
+    mark.setImageResource(new int[]{R.drawable.account,R.drawable.glyph0,R.drawable.game}[step]);
+    mark.setColorFilter(WHITE);
+    mark.setContentDescription(null);
+    panel.addView(mark,dp(44),dp(44));
+    add(panel,label(heads[step],25,WHITE,true),24);
+    TextView description = line(panel,details[step],16,MUTED);
+    description.setLineSpacing(dp(4),1);
+    Motion.enter(mark,0,dp(10),50);
+    primary(step==2 ? (user==null ? "去登录" : "去授权") : "继续", () -> {
+      if(step<2) { direction=1; replacePage(() -> tour(step+1)); }
+      else finishTour(user==null ? 2 : 1);
+    });
+    if(step>0) link("上一步", () -> {direction=-1;replacePage(() -> tour(step-1));});
+    link(step==2 ? "进入首页" : "跳过引导", () -> finishTour(0));
+    hint("稍后可在「更多」中重新查看引导。");
+  }
+
+  void finishTour(int target) {
+    getPreferences(0).edit().putBoolean("tour3",true).apply();
+    reset(target);
+  }
+
+  void downloads() {
+    page("游戏下载");
+    section("未知伤亡 · Android");
+    hint("联机版 6.7.2 · v30。支持从桌面或账号 App 启动。可从其他渠道安装相同的 APK。v29 直接覆盖更新，v28 请保留原游戏和存档。");
+    if (new GameSetup(this).installed()) primary("启动游戏", () -> new GameSetup(this).enter(false));
+    primary("从官网下载", () -> external(Api.HOST + "/downloads/android"));
+    link("GitHub 备用下载", () -> external("https://github.com/" + Updates.REPO +
+        "/releases/download/android-6.7.2-v30/Casualties-6.7.2-v30-Furuwu.apk"));
+    row("配置主服", "已安装游戏？核对连接地址", () -> server(false));
   }
 
   void help() {
@@ -59,7 +128,7 @@ public final class MainActivity extends Admin {
     link("查看联机指南", () -> go(this::guide));
     section("怎样更新客户端？");
     hint("发现账号 App 新版本后，需要更新才能继续。请在 Android 安装窗口中确认。游戏安装包单独更新。");
-    link("检查版本", () -> go(this::updatePage));
+    link("检查版本", this::updatePage);
   }
 
   @Override
@@ -105,7 +174,7 @@ public final class MainActivity extends Admin {
     caption.setBackground(
         new GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            new int[] {0xf412101e, 0x99120e20, 0x15120e20}));
+            new int[] {0xf5101010, 0x99101010, 0x10101010}));
     caption.setPadding(dp(20), dp(18), dp(20), dp(18));
     ImageView word = new ImageView(this);
     word.setImageResource(R.drawable.wordmark);
@@ -116,14 +185,23 @@ public final class MainActivity extends Admin {
     add(caption, welcome, 12);
     TextView play =
         button(user == null ? "登录账号   ›" : "授权游戏登录   ›", LILAC, () -> reset(user == null ? 2 : 1));
-    play.setTextColor(0xff211634);
-    play.setBackground(shape(0xffd5c3ff, 24));
+    play.setTextColor(0xff151515);
+    play.setBackground(shape(0xfffafafa, 24));
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(148), FIT);
     lp.topMargin = dp(12);
     caption.addView(play, lp);
     hero.addView(caption, FULL, FIT);
     add(body, hero, 8);
-    primary("一键配置主服", () -> server(true));
+    GameSetup launcher = new GameSetup(this);
+    launchButton = button(launcher.buttonText(), LILAC, () -> {
+      if (launcher.installed()) launcher.enter(false); else go(this::downloads);
+    });
+    add(body, launchButton, 15);
+    section("游戏工具");
+    row("配置主服", "打开游戏设置，核对连接地址", () -> server(true));
+    row("皮肤工坊", "继续绘画、编辑图层或让 AI 帮你画", () -> studio("edit"));
+    row("公开皮肤库", "浏览社区作品与原生角色模板", () -> studio("gallery"));
+    row("我的画作", "本机草稿、云端作品与历史版本", () -> studio("mine"));
     row("和朱墨聊天", "查图鉴、控制台指令和百科", () -> reset(4));
     if (user != null && user.optBoolean("groupVerificationRequired"))
       row("完成入群验证", "验证后即可授权游戏", () -> go(this::group));
@@ -133,12 +211,12 @@ public final class MainActivity extends Admin {
           () -> go(this::rename),
           () -> go(this::profile),
           () -> go(this::security),
-          () -> external(Api.HOST + "/downloads/android"));
+          () -> go(this::downloads));
     } else {
       shortcuts(
           new String[] {"创建账号", "游戏下载", "入群验证"},
           () -> go(() -> login(true)),
-          () -> external(Api.HOST + "/downloads/android"),
+          () -> go(this::downloads),
           () -> go(this::group));
     }
     if (admin()) {
@@ -191,8 +269,9 @@ public final class MainActivity extends Admin {
                     fetch("/support/wechat.png", j -> picture(get(j, "image"), 280));
                   }));
     section("帮助与更新");
+    row("新手引导", "登录、下载和游戏授权", () -> go(() -> tour(0)));
     row("帮助与常见问题", "入群、联机与版本更新", () -> go(this::help));
-    row("版本更新", "当前版本  v" + updates.version() + "  ·  GitHub", () -> go(this::updatePage));
+    row("版本更新", "当前版本  v" + updates.version() + "  ·  更新中心", this::updatePage);
   }
 
   void developer() {

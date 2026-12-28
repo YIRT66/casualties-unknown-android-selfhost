@@ -1,2 +1,5 @@
 dist/*.apk filter=lfs diff=lfs merge=lfs -text
 dist/*-apktool-decoded.zip filter=lfs diff=lfs merge=lfs -text
+companion/res/raw/*.html text eol=lf
+companion/build.sh text eol=lf
+studio/* text=auto eol=lf

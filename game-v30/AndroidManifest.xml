@@ -1,0 +1,45 @@
+<?xml version='1.0' encoding='utf-8'?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:compileSdkVersion="33" android:compileSdkVersionCodename="13.0.0" android:installLocation="internalOnly" package="com.Orsoniks.CasualtiesUnknown.furuwu" platformBuildVersionCode="33" platformBuildVersionName="13.0.0">
+    <supports-screens android:anyDensity="true" android:largeScreens="true" android:normalScreens="true" android:smallScreens="true" android:xlargeScreens="true" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-feature android:glEsVersion="0x00030000" />
+    <uses-feature android:name="android.hardware.vulkan.version" android:required="false" />
+    <uses-feature android:name="android.hardware.type.pc" android:required="false" />
+    <uses-feature android:name="android.software.home_screen" android:required="true" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen.multitouch" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen.multitouch.distinct" android:required="false" />
+    <application android:enableOnBackInvokedCallback="true" android:extractNativeLibs="true" android:icon="@mipmap/app_icon" android:label="未知伤亡 · 联机版" android:name="com.casualtiesport.selfhost.BrowserLoginApplication" android:networkSecurityConfig="@xml/cu_partner_network" android:usesCleartextTraffic="true" android:allowBackup="false">
+        <meta-data android:name="unity.splash-mode" android:value="0" />
+        <meta-data android:name="unity.splash-enable" android:value="true" />
+        <meta-data android:name="unity.launch-fullscreen" android:value="true" />
+        <meta-data android:name="unity.render-outside-safearea" android:value="true" />
+        <meta-data android:name="notch.config" android:value="portrait|landscape" />
+        <meta-data android:name="unity.auto-report-fully-drawn" android:value="true" />
+        <activity android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|fontScale" android:exported="false" android:hardwareAccelerated="false" android:launchMode="singleTask" android:name="com.casualtiesport.render.CuUnityActivity" android:resizeableActivity="false" android:screenOrientation="userLandscape" android:theme="@style/UnityThemeSelector">
+            <meta-data android:name="unityplayer.UnityActivity" android:value="true" />
+            <meta-data android:name="unityplayer.SkipPermissionsDialog" android:value="true" />
+        </activity>
+        <activity-alias android:exported="true" android:name="com.unity3d.player.UnityPlayerActivity" android:targetActivity="com.casualtiesport.render.CuUnityActivity">
+            <intent-filter>
+                <category android:name="android.intent.category.LAUNCHER" />
+                <action android:name="android.intent.action.MAIN" />
+            </intent-filter>
+        </activity-alias>
+        <activity android:excludeFromRecents="true" android:exported="false" android:name="com.casualtiesport.render.CuRestartActivity" android:noHistory="true" android:process=":curestart" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|uiMode|screenSize" android:exported="false" android:name="com.casualtiesport.skins.CuFolderPickerActivity" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:configChanges="keyboard|keyboardHidden|orientation|uiMode|screenSize" android:exported="false" android:hardwareAccelerated="true" android:name="com.casualtiesport.selfhost.PartnerBrowserActivity" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:host="web-login" android:scheme="com.orsoniks.casualtiesunknown.furugame" />
+            </intent-filter>
+        </activity>
+    <activity android:name="com.casualtiesport.selfhost.AccountEntry" android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" /></application>
+</manifest>

@@ -1,4 +1,4 @@
-package com.yirt66.cu.account;
+package com.yirt66.cu.furuwu;
 
 import android.content.*;
 import android.security.keystore.*;
@@ -13,7 +13,7 @@ import org.json.*;
 
 // Called on one worker. Refresh, cookie updates and logout are serialized.
 final class Api {
-  static final String HOST = "https://universal-api-production-fde6f480.up.railway.app";
+  static final String HOST = "https://furuwu.xyz";
   static final String BASE = HOST + "/api/v1";
   private final SharedPreferences store;
   private JSONObject state;
@@ -121,16 +121,16 @@ final class Api {
   }
 
   private JSONObject send(String path, String method, Object body) throws Exception {
-    HttpURLConnection h = (HttpURLConnection) new URL(BASE + path).openConnection();
+    HttpURLConnection h = (HttpURLConnection) new URL((path.startsWith("/skins/") ? HOST : BASE) + path).openConnection();
     try {
       h.setInstanceFollowRedirects(false);
       h.setUseCaches(false);
       h.setConnectTimeout(12000);
-      h.setReadTimeout(path.equals("/zhumo/chat") ? 95000 : 25000);
+      h.setReadTimeout((path.equals("/zhumo/chat") || path.equals("/skins/api/draw")) ? 95000 : 25000);
       h.setRequestMethod(method);
       h.setRequestProperty("Origin", HOST);
-      h.setRequestProperty("User-Agent", "CUAccount/2.0 (Android)");
-      if (ready() && !path.equals("/auth/refresh"))
+      h.setRequestProperty("User-Agent", "CUAccount/3.0 (Android)");
+      if (ready() && !path.equals("/auth/refresh") && !path.startsWith("/skins/native/"))
         h.setRequestProperty("Authorization", "Bearer " + state.getString("accessToken"));
       String cookie = state.optString("device");
       if (path.startsWith("/auth/ban") && !ban.isEmpty())

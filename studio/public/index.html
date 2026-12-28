@@ -1,0 +1,23 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=4"><title>拾色 · 未知伤亡手机版皮肤工坊</title><link rel="stylesheet" href="./style.css"><link rel="icon" href="./mark.svg"></head><body>
+<header><a class="brand" href="./"><img src="./mark.svg" width="32" height="32">拾色<span>手机版皮肤工坊</span></a>
+<nav><button data-view="edit" class="active">画室</button><button data-view="gallery">公开皮肤库</button><button data-view="mine">我的作品</button></nav>
+<div class="right"><a href="/" title="返回未知伤亡主站" class="icon home"><i data-lucide="house"></i></a><button id="account" class="border">登录</button></div></header>
+<main id="edit">
+<div class="bar"><button id="menu" class="icon" title="文件"><i data-lucide="menu"></i></button><input id="name" aria-label="作品名称" maxlength="36"><span id="saveState">本地草稿</span><span class="grow"></span>
+<button id="mobileNew" title="新建手机版皮肤"><i data-lucide="file-plus-2"></i><span>新建</span></button><button id="ai" class="border"><i data-lucide="sparkles"></i>AI 绘制</button><button id="cloud" class="border"><i data-lucide="cloud-upload"></i><span>云端保存</span></button><button class="black" id="export"><i data-lucide="download"></i>导出</button></div>
+<section class="workspace">
+<aside id="tools"></aside>
+<section class="center">
+<div class="options"><button id="undo" title="撤销 Ctrl+Z"><i data-lucide="undo-2"></i></button><button id="redo" title="重做 Ctrl+Y"><i data-lucide="redo-2"></i></button><b></b><span id="toolname">铅笔</span><select id="size" aria-label="笔刷大小"></select><button id="mirror" title="左右对称绘制"><i data-lucide="flip-horizontal-2"></i></button><span class="grow"></span><button id="grid" title="像素网格"><i data-lucide="grid-3x3"></i></button><button id="bg" title="切换画布背景"><i data-lucide="contrast"></i></button><b></b><button id="minus" title="缩小"><i data-lucide="minus"></i></button><button id="scale" title="适应窗口">100%</button><button id="plus" title="放大"><i data-lucide="plus"></i></button><button id="fit" title="居中并适应画布"><i data-lucide="maximize"></i></button></div>
+<div id="stage"><div class="canvasInfo"><span id="partName"></span><small id="dimensions"></small></div><canvas id="paint" aria-label="像素编辑画布"></canvas><div id="coord">X —　Y —</div><button id="mobileIntro" title="手机操作指南"><i data-lucide="smartphone"></i> 安卓版指南</button><button id="keys" title="快捷键"><i data-lucide="keyboard"></i></button></div>
+<section class="parts"><div class="line" id="categories"></div><div id="strip"></div></section>
+</section>
+<aside class="inspect"><section class="preview"><div class="line"><strong>角色预览</strong><span class="grow"></span><button id="flip" title="转向"><i data-lucide="flip-horizontal"></i></button><button id="large" title="放大预览"><i data-lucide="expand"></i></button></div><div id="model"></div><select id="expression" aria-label="预览表情"></select></section>
+<section class="palette"><div class="line"><strong>调色板</strong><span class="grow"></span><button id="paletteSwitch" title="切换色板"><i data-lucide="refresh-cw"></i></button><button id="pick" title="添加颜色"><i data-lucide="plus"></i></button></div>
+<div class="colors"><input type="color" id="color" value="#e86731" aria-label="当前颜色"><input id="hex" value="#E86731" maxlength="7" aria-label="色值"><button id="swap" title="交换前景和背景色 X"><i data-lucide="arrow-left-right"></i></button><input type="color" id="back" value="#fff0cf" aria-label="次选颜色"></div><div id="swatches"></div></section>
+<section class="layers"><div class="line"><strong>图层</strong><span class="grow"></span><button id="dup" title="复制图层"><i data-lucide="copy"></i></button><button id="merge" title="向下合并"><i data-lucide="layers-2"></i></button><button id="add" title="新增图层"><i data-lucide="plus"></i></button></div><div id="layerList"></div></section></aside></section>
+<div class="mobile"><button data-panel="preview">预览</button><button data-panel="palette">颜色</button><button data-panel="layers">图层</button><button id="quickMobile"><i data-lucide="smartphone"></i>手机包</button><button id="mobfile">文件</button></div>
+</main><section id="library" hidden></section><dialog id="modal"><div class="line heading"><strong id="title"></strong><button id="close" class="icon" title="关闭"><i data-lucide="x"></i></button></div><div id="body"></div></dialog>
+<div id="toast" role="status"></div><input type="file" id="file" accept=".json,.png,.zip,.furuwu" hidden><input type="file" webkitdirectory multiple id="folder" hidden>
+<script src="./app.js" defer></script></body></html>
+

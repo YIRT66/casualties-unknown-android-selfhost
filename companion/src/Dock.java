@@ -1,4 +1,4 @@
-package com.yirt66.cu.account;
+package com.yirt66.cu.furuwu;
 
 import android.animation.ValueAnimator;
 import android.graphics.*;
@@ -27,7 +27,7 @@ final class Dock extends LinearLayout {
       return;
     }
     slide = ValueAnimator.ofFloat(position, index);
-    slide.setDuration(290);
+    slide.setDuration(360);
     slide.setInterpolator(new PathInterpolator(.18f, .83f, .2f, 1f));
     slide.addUpdateListener(
         a -> {
@@ -52,20 +52,5 @@ final class Dock extends LinearLayout {
     paint.setColor(screen.soft);
     c.drawRoundRect(
         left, getPaddingTop(), left + step, getHeight() - getPaddingBottom(), r, r, paint);
-    paint.setColor(screen.LILAC);
-    c.drawRoundRect(
-        left + step * .38f,
-        getPaddingTop(),
-        left + step * .62f,
-        getPaddingTop() + screen.dp(2),
-        r,
-        r,
-        paint);
-  }
-
-  @Override
-  protected void onDetachedFromWindow() {
-    if (slide != null) slide.cancel();
-    super.onDetachedFromWindow();
   }
 }

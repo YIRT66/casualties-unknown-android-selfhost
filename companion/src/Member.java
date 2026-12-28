@@ -1,6 +1,6 @@
-package com.yirt66.cu.account;
+package com.yirt66.cu.furuwu;
 
-import static com.yirt66.cu.account.Api.json;
+import static com.yirt66.cu.furuwu.Api.json;
 
 import android.app.*;
 import android.content.*;
